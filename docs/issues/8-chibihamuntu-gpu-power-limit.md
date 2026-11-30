@@ -9,6 +9,7 @@ goal:
     done: false
   - text: origin の develop に入っている
     done: false
+updated: 2026-11-30
 ---
 # chibihamuntu の GPU の電力の上限(320W)を起動のたびに入れる
 
