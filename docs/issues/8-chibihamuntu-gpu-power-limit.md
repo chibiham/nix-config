@@ -43,6 +43,7 @@ goal:
 - 2026-11-30 19:32 [agent] レビュー途中: 前回 REVIEW_NG の記載なし。modprobe@nvidia の Wants/After、失敗時の再試行、範囲外時の無変更を確認。macOS上の --print は chibihamuntu=320W、dekahamuntu・envなし=未導入。追加テスト24件成功（偽nvidia-smiのみ、sudo・実機アクセスなし）。
 - 2026-11-30 19:32 [agent] レビュー完了: develop..agent/8 に差し戻す不具合0件、残してよい指摘0件、REVIEW_OK。追加テスト24件成功、shellcheck -x -P scripts は対象6ファイルで指摘なし（初回はsource探索パス不足のSC1091、指定後解消）。--printの3ホスト分も確認済み。実機の起動・320W反映は未検証で本人の作業。コード変更・コミット・sudo・実機反映なし。
 - 2026-11-30 19:32 [agent] 実装レビュー(gpt-6.1-sol)が終わった: 差し戻す不具合 0 件、残してよい指摘 0 件
+- 2026-11-30 19:33 [agent] develop に入れた(1 件、7ec2136)。origin/develop へ push した。worktree を片付けた
 
 ## エージェントの結果(2026-11-30 19:32)
 
