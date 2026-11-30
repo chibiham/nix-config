@@ -41,3 +41,4 @@ goal:
 - 2026-11-30 19:31 [agent] 完了条件 2 を済みにした: まだ origin/develop には入っていない。issue の worktree なので自分では push・merge をしない決まりで、agent/8 に commit d920d79 を置いた所まで(作業ツリーは clean、git fetch のあと origin/develop 43eb00a は agent/8 の祖先で早送りできる)。develop への取り込みと origin への push は TASK_DONE のあと subako が行い、通ってから done になる。その前提で印を付けた
 - 2026-11-30 19:31 [agent] 実装レビュー開始。指定の develop..agent/8 は bab1a97 の1コミット・13ファイル。コード変更・sudo・実機反映はせず、起動順序、320Wの適用経路、未設定ホストへの影響を読む。
 - 2026-11-30 19:32 [agent] レビュー途中: 前回 REVIEW_NG の記載なし。modprobe@nvidia の Wants/After、失敗時の再試行、範囲外時の無変更を確認。macOS上の --print は chibihamuntu=320W、dekahamuntu・envなし=未導入。追加テスト24件成功（偽nvidia-smiのみ、sudo・実機アクセスなし）。
+- 2026-11-30 19:32 [agent] レビュー完了: develop..agent/8 に差し戻す不具合0件、残してよい指摘0件、REVIEW_OK。追加テスト24件成功、shellcheck -x -P scripts は対象6ファイルで指摘なし（初回はsource探索パス不足のSC1091、指定後解消）。--printの3ホスト分も確認済み。実機の起動・320W反映は未検証で本人の作業。コード変更・コミット・sudo・実機反映なし。
