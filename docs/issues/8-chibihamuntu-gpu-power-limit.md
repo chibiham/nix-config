@@ -7,7 +7,7 @@ goal:
   - text: chibihamuntu の RTX 3090 の電力の上限 320W(と persistence mode)を、起動のたびに自動で入れるスクリプトが nix-config にある。ホストごとの値は `hosts/ubuntu/<host>.env` の変数(例 `GPU_POWER_LIMIT_W`。空なら入れない)で持ち、chibihamuntu.env は 320、dekahamuntu.env は空(いまの形を変えない)。入れる形は systemd の oneshot(NVIDIA のドライバが読み込まれたあとに `nvidia-smi -pm 1` と `nvidia-smi -pl <W>` を流す)で、`configure-ubuntu-hardware.sh` から入る。GPU が見えない・値が範囲の外のときは失敗を journal に残し、起動は止めない
     done: true
   - text: 入れ方・確かめ方(`nvidia-smi -q -d POWER` の Current Power Limit が 320.00 W)・外し方が docs/ubuntu-server.md に書いてあり、`hosts/ubuntu/README.md` に変数の意味がある。sudo の要る実機への反映は本人の手順として書き、エージェントは実機に入れない
-    done: false
+    done: true
   - text: origin の develop に入っている
     done: false
 ---
@@ -37,3 +37,4 @@ goal:
 
 - 2026-11-30 19:20 [agent] 着手。先例(gpu-led-off・configure-ubuntu-hardware.sh・ubuntu-host.sh)を読んでから、実装をサブエージェント(opus・medium)に任せる
 - 2026-11-30 19:31 [agent] 完了条件 0 を済みにした: commit d920d79(agent/8)。scripts/set-gpu-power-limit.sh・install-gpu-power-limit-ubuntu.sh・systemd/gpu-power-limit.service(oneshot、Wants/After=modprobe@nvidia、Restart=on-failure 10 秒おき 5 回、Requires なし)を足し、configure-ubuntu-hardware.sh から呼ぶ。確かめ(macOS の上だけ。実機には入れていない): `UBUNTU_HOST=chibihamuntu … --print` が GPU_POWER_LIMIT_W=320・nvidia-smi -pm 1・-pl 320 を出す / dekahamuntu と env のないホストは「入れません」・値は [] / shellcheck -x 警告 0 / bash 5.3 で unittest 182 件 OK(skip 53。偽の nvidia-smi で、GPU が見えない・範囲の外は -pm・-pl を呼ばずに失敗) / nix eval ubuntu-server・dekahamuntu OK。実機での起動時の動き・320W が 3090 の範囲に入るかは未確認
+- 2026-11-30 19:31 [agent] 完了条件 1 を済みにした: docs/ubuntu-server.md に「### GPU の電力の上限」(入れ方=本人が sudo で流す手順・確かめ方=nvidia-smi -q -d POWER の Current Power Limit が 320.00 W ほか・失敗したとき・値を変えるとき・外し方=--remove)を足し、冒頭に「実機ではまだ入れていない(2026-11-30)」と書いた。hosts/ubuntu/README.md の変数の表に GPU_POWER_LIMIT_W の行。git diff で読んで確かめた。エージェントは実機につないでいない・sudo も使っていない
