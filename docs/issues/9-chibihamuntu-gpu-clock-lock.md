@@ -1,0 +1,35 @@
+---
+status: todo
+created: 2026-12-01
+assignee: agent
+related: ["#8"]
+goal:
+  - text: issue 8 の仕組み(`gpu-power-limit.service`・`set-gpu-power-limit.sh`・`install-gpu-power-limit-ubuntu.sh`)に、GPU のクロックの上限の固定(`nvidia-smi -lgc <min>,<max>`)を足す。ホストごとの値は `hosts/ubuntu/<host>.env` の変数(例 `GPU_CLOCK_LOCK_MHZ`。空なら固定しない)で持つ。chibihamuntu は `210,1695`(RTX 3090 の定格のブースト 1695 MHz を上限にする)、dekahamuntu は空(いまの形を変えない)。電力の上限と独立に入切できる。値が GPU の対応するクロックの範囲の外・書き方が違うときは何も変えずに失敗を journal に残し、起動は止めない
+    done: false
+  - text: 入れ方・確かめ方(`nvidia-smi --query-gpu=clocks.max.graphics,clocks.gr --format=csv` と、負荷中に clocks.gr が 1695 MHz を超えないこと)・外し方(`nvidia-smi -rgc`)が docs/ubuntu-server.md の「GPU の電力の上限」の節(か隣の節)に書いてあり、`hosts/ubuntu/README.md` に変数の意味がある。sudo の要る実機への反映は本人の手順として書き、エージェントは実機に入れない
+    done: false
+  - text: origin の develop に入っている
+    done: false
+---
+# chibihamuntu の GPU のクロックの上限を起動のたびに固定する
+
+## 内容
+
+本人(2026-12-01、原文):「足して！再起動済み」(執事の「クロックの上限の固定(-lgc)を nix-config#8 の仕組みに足していい?」への返事)
+
+## いまの形(2026-12-01 に執事が見た)
+
+- issue 8 で 320W の上限と persistence mode を起動のたびに入れるようにした(実機で動いている。2026-11-30 15:08 UTC に入り、再起動のあとも 320.00 W・Enabled)
+- それでも 2026-11-30 15:42:33 UTC に GPU が PCIe から落ちた(`Xid 79, GPU has fallen off the bus`)。SDXL の LoRA の学習(lora-charactor)を起こして 38 秒後。2026-11-28 21:19 UTC にも、SDXL の学習を起こして 18 秒後に同じく落ちている。SDXL の学習はそれまでに 187 件通っている
+- 見立て(確かめていない): 学習の立ち上がりで一瞬の電力の跳ね上がりがあり、平均を抑える `-pl` では止まらない。クロックの上限を固定すると跳ね上がりが小さくなる見込み
+- いまの最大のクロックは 2115 MHz(`clocks.max.graphics`)。対応するクロックは `nvidia-smi -q -d SUPPORTED_CLOCKS` で読める
+
+## 守ること
+
+- dekahamuntu の形を変えない(変数が空なら何もしない)
+- sudo・実機への反映・再起動はしない(本人がする)。確かめはテスト(`tests/test_gpu_power_limit.py` に足すなど)と shellcheck で
+- issue 8 の電力の上限の動きを変えない
+
+## 進め方
+
+(エージェントが書く)
