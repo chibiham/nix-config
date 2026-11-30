@@ -1,0 +1,33 @@
+---
+status: todo
+created: 2026-11-30
+assignee: agent
+goal:
+  - text: chibihamuntu の RTX 3090 の電力の上限 320W(と persistence mode)を、起動のたびに自動で入れるスクリプトが nix-config にある。ホストごとの値は `hosts/ubuntu/<host>.env` の変数(例 `GPU_POWER_LIMIT_W`。空なら入れない)で持ち、chibihamuntu.env は 320、dekahamuntu.env は空(いまの形を変えない)。入れる形は systemd の oneshot(NVIDIA のドライバが読み込まれたあとに `nvidia-smi -pm 1` と `nvidia-smi -pl <W>` を流す)で、`configure-ubuntu-hardware.sh` から入る。GPU が見えない・値が範囲の外のときは失敗を journal に残し、起動は止めない
+    done: false
+  - text: 入れ方・確かめ方(`nvidia-smi -q -d POWER` の Current Power Limit が 320.00 W)・外し方が docs/ubuntu-server.md に書いてあり、`hosts/ubuntu/README.md` に変数の意味がある。sudo の要る実機への反映は本人の手順として書き、エージェントは実機に入れない
+    done: false
+  - text: origin の develop に入っている
+    done: false
+---
+# chibihamuntu の GPU の電力の上限(320W)を起動のたびに入れる
+
+## 内容
+
+本人(2026-11-30、原文):「久々になったか。次再起動するときのために320w制限している設定をnix-configで永続化したい。」
+
+## いまの形(2026-11-30 に執事が見た)
+
+- chibihamuntu の RTX 3090 は 2026-11-28 21:19 UTC にカーネルの `NVRM: ... GPU lost from the bus [NV_ERR_GPU_IS_LOST]` で見えなくなった(lora-charactor の学習を起こして 18 秒後)。直すには再起動が要る
+- 320W の上限は前に本人が手で `nvidia-smi -pl 320` を入れたもので、再起動で消える。nix-config には電力の上限の設定がない(`power.?limit`・`-pl` で grep して 0 件)
+- 似た形の先例: GPU の LED の起動時の消灯(`install-gpu-led-off-ubuntu.sh`、`GPU_LED_OFF`)、ケースファン(`install-case-fan-control-ubuntu.sh`)。どちらも `configure-ubuntu-hardware.sh` から入る
+
+## 守ること
+
+- dekahamuntu の形を変えない(変数が空なら何も入れない)
+- sudo・実機への反映・再起動はしない(本人がする)。スクリプトの確かめは shellcheck と、`--print` のような実機に触れない出力で
+- 起動の順: nvidia のモジュールが読めてから流す(dekahamuntu の fan2go で、起動の早い時点で NVML が読めず失敗した件がある)
+
+## 進め方
+
+(エージェントが書く)
