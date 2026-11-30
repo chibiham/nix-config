@@ -1,5 +1,5 @@
 ---
-status: todo
+status: doing
 created: 2026-11-30
 assignee: agent
 goal:
