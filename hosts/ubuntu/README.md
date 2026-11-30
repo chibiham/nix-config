@@ -1,7 +1,7 @@
 # Ubuntu機ごとの設定（scripts用）
 
 `scripts/*-ubuntu.sh` は `scripts/lib/ubuntu-host.sh` を読み、ホスト名（`UBUNTU_HOST`、なければ `hostname -s`）と同じ名前の `<ホスト名>.env` をここから読む。
-ファイルがないホストでは、chibihamuntu と同じ既定値で動く。
+ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` だけは空で、電力の上限を入れない）。
 
 Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/<ホスト名>.nix` に書く。ここは命令的なスクリプトの設定だけ。
 
@@ -28,6 +28,7 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 | `GPU_LED_OFF` | `1` | configure-ubuntu-hardware | 0ならGPU LEDの消灯を入れない |
 | `GPU_LED_MATCH` | `gigabyte.*rtx ?3090` | turn-off-gpu-led | OpenRGBの一覧の行（小文字）に当てる正規表現 |
 | `GPU_LED_COUNT` | `1` | turn-off-gpu-led | 一致すべき台数。違えば何も変えずに失敗 |
+| `GPU_POWER_LIMIT_W` | 空 | configure-ubuntu-hardware, install-gpu-power-limit | GPU の電力の上限（ワット、正の整数）。起動のたびに、見えている全部の GPU に `nvidia-smi -pm 1`・`nvidia-smi -pl <値>` を入れる（`gpu-power-limit.service`）。空なら入れない。ほかの既定と違い、chibihamuntu の値（`320`）を既定にしない（env のないホストに勝手に上限を入れないため）。dekahamuntu は空 |
 | `CPU_POWER_READ` | `1` | configure-ubuntu-hardware | 0ならpowercap（RAPL）の読み取り権限を入れない |
 | `CASE_FAN_CONTROL` | `0` | configure-ubuntu-hardware, install-case-fan-control | 1ならケースファンをGPU（とCPU）の温度で回す（fan2go）。0なら入れない（入れたものは `--uninstall` で外す） |
 | `CASE_FAN_MODULE` | `nct6775` | install-case-fan-control | Super I/O のドライバ。`/etc/modules-load.d/case-fan-control.conf` に書いて起動のたびに読み込む |
@@ -70,6 +71,6 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 
 `CUDA_VISIBLE_DEVICES` を書くときは、番号を `nvidia-smi` と揃えるため `CUDA_DEVICE_ORDER=PCI_BUS_ID` も書く。
 
-`sudo` で自分を起動し直すスクリプト（configure-ubuntu-hardware、install-hwe-kernel、install-gpu-led-off、install-rapl-power-access、install-case-fan-control）では、呼び出し側の環境変数は落ちる。値はこのファイルに書く。install-case-fan-control の `--identify` は、`CASE_FAN_HWMON` が空なら pwm のある Super I/O の hwmon（1 つのときだけ）を使うので、値を書く前でも使える（`--identify <N> --stop` の止めるモードも同じ。BIOS の曲線が全点 255 のチャネルと、BIOS が全開にしている（`pwmN_enable` が 0）チャネルはポンプなどと見て、`--allow-pump` がなければ断る）。
+`sudo` で自分を起動し直すスクリプト（configure-ubuntu-hardware、install-hwe-kernel、install-gpu-led-off、install-gpu-power-limit、install-rapl-power-access、install-case-fan-control）では、呼び出し側の環境変数は落ちる。値はこのファイルに書く。install-case-fan-control の `--identify` は、`CASE_FAN_HWMON` が空なら pwm のある Super I/O の hwmon（1 つのときだけ）を使うので、値を書く前でも使える（`--identify <N> --stop` の止めるモードも同じ。BIOS の曲線が全点 255 のチャネルと、BIOS が全開にしている（`pwmN_enable` が 0）チャネルはポンプなどと見て、`--allow-pump` がなければ断る）。
 
 新しいホストを足すときは、`<ホスト名>.env`、`home/hosts/<ホスト名>.nix`、`flake.nix` の `mkLinuxHome` のエントリの3つを足す（ADR 0002）。

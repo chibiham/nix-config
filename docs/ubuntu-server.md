@@ -184,7 +184,7 @@ CUDA Toolkitはこの段階では導入しない。ComfyUI/PyTorchが必要と�
 
 ## HWEカーネル・GPU LED・RAPL
 
-HWEカーネルの追加、GPU LEDの起動時消灯、RAPL（CPU消費電力）の読み取り権限（ホストの設定が `CASE_FAN_CONTROL=1` ならケースファンの制御も）をまとめて反映する:
+HWEカーネルの追加、GPUの電力の上限（ホストの設定の `GPU_POWER_LIMIT_W` が空でなければ）、GPU LEDの起動時消灯、RAPL（CPU消費電力）の読み取り権限（ホストの設定が `CASE_FAN_CONTROL=1` ならケースファンの制御も）をまとめて反映する:
 
 ```bash
 ~/.config/nix-config/scripts/configure-ubuntu-hardware.sh
@@ -265,6 +265,83 @@ journalctl -u gpu-led-off.service -b --no-pager
 root所有のsystem serviceとして動くため、SSHログインやユーザー領域の実行ファイルに依存しない。
 I2Cデバイスを全ユーザーへ開放する設定も不要。OpenRGBの設定は`/var/lib/gpu-led-off`に分離する。
 電源投入直後からサービス実行までの間は、GPU本体の既定の点灯状態になる場合がある。
+
+### GPU の電力の上限
+
+**実機ではまだ入れていない（2026-11-30）。入れるのは本人（sudo が要る）。** issue 8。
+
+起動のたびに、見えている全部の NVIDIA GPU に電力の上限（ワット）と persistence mode を入れる。
+値はホストの設定の `GPU_POWER_LIMIT_W`（`hosts/ubuntu/<ホスト名>.env`）。chibihamuntu は `320`
+（本人が手で入れていた `nvidia-smi -pl 320` の値。手で入れた上限は再起動で消える）。dekahamuntu と env のないホストは空で、何も入れない。
+
+`nvidia-smi -pl` で入れた上限は、ドライバが GPU を手放す（使うプロセスがなくなり、ドライバの状態が片づけられる）と消えることがあるので、
+先に persistence mode（`nvidia-smi -pm 1`）を入れてドライバの状態を保たせる。どちらも再起動では消えるので、起動のたびに入れる。
+
+仕組み:
+
+- `systemd/gpu-power-limit.service`（oneshot）が起動のたびに `/usr/local/sbin/set-gpu-power-limit`（`scripts/set-gpu-power-limit.sh`）を流す。
+  値は `/etc/default/gpu-power-limit`（インストーラが env から書く）
+- スクリプトは GPU を読み（`nvidia-smi --query-gpu=index,name,power.min_limit,power.max_limit,power.limit`）、値がどれかの GPU の設定できる範囲（min〜max）の外なら何も変えずに失敗する。
+  範囲に入れば `nvidia-smi -pm 1` → `nvidia-smi -pl <W>`（`-i` なし。全部の GPU）を流し、結果を出す
+- unit は NVIDIA のドライバを先に読み込ませる（`Wants=`・`After=modprobe@nvidia.service`。起動の早い時点では nvidia-smi が GPU を読めないことがある。下の「[再起動のあと GPU の温度が読めず全開になる](#再起動のあと-gpu-の温度が読めず全開になる2026-11-16-に直した)」）。
+  それでも読めなければ 10 秒おきにやり直す（300 秒に 5 回まで。GPU LED の消灯と同じ）。何度やってもだめなら failed で残り、理由が journal に残る。起動は止めない
+- 値の形が違う・範囲の外のときは、やり直しても変わらないのでやり直さない
+
+#### 入れ方（本人が流す。sudo が要る）
+
+```bash
+cd ~/.config/nix-config
+# 1. 置く予定のファイルと流すコマンドを見る（sudo 不要。何も変えない）。GPU_POWER_LIMIT_W=320 と nvidia-smi -pl 320 が出る
+scripts/install-gpu-power-limit-ubuntu.sh --print
+# 2. 入れる（sudo）。configure-ubuntu-hardware.sh を流しても、GPU_POWER_LIMIT_W が空でないのでこれが流れる
+scripts/install-gpu-power-limit-ubuntu.sh
+```
+
+インストーラは、置く前にいまの GPU で値が範囲に入るかを確かめ、範囲の外なら何も置かずに止まる。
+入ったら unit を enable して、その場で一度流す（`systemctl restart`）。
+
+**GPU がバスから落ちているいま（2026-11-28 から再起動待ち）でも入れられる。** GPU が見えない（nvidia-smi が失敗する・30 秒で返らない）ときは、
+範囲は確かめずに unit を入れて enable し、「いまは入れられなかった。次の起動で入る」と出して 0 で終わる。次の起動で入る。
+ただし `configure-ubuntu-hardware.sh` は、電力の上限を入れたあとの GPU LED の消灯で、消灯サービスの起動が失敗して止まる見込み（GPU が見えないため。試していない）。
+いま入れるなら `install-gpu-power-limit-ubuntu.sh` を直に流す。
+
+#### 確かめ方
+
+```bash
+nvidia-smi -q -d POWER | grep -E 'Current Power Limit|Default Power Limit|Min Power Limit|Max Power Limit'
+                                                    # Current Power Limit が 320.00 W
+nvidia-smi --query-gpu=persistence_mode,power.limit --format=csv   # Enabled, 320.00 W
+systemctl status gpu-power-limit.service --no-pager                # active (exited)、enabled
+journalctl -u gpu-power-limit.service -b --no-pager                # 「GPU の電力の上限を 320W にし、persistence mode を入れました」
+```
+
+再起動のあとにも同じものを見る（起動のたびに入っているか）。
+
+#### 失敗したとき
+
+`systemctl status gpu-power-limit.service` が failed になり、理由は `journalctl -u gpu-power-limit.service -b` に 1 行で残る:
+
+- GPU が見えない: 「GPU が見えません（nvidia-smi --query-gpu が失敗: …）。電力の上限は入れていません」。10 秒おきに 5 回までやり直したあとで failed。
+  GPU が見えるようになってから `sudo systemctl restart gpu-power-limit.service` で入れ直せる
+- 範囲の外: 「電力の上限 <W>W は範囲の外です（GPU 0 … は <min>〜<max>W）。何も変えていません」。やり直さない。env の値を範囲に入れて入れ直す
+- `nvidia-smi -pm 1` か `-pl` が失敗: 「nvidia-smi -pl 320 が失敗しました」など。-pm が失敗しても -pl は試す
+
+320W が 3090 の範囲に入るかは実機ではまだ確かめていない（2026-11-13 に読んだ上限は 370W、設定できる最大は 390W。最小は読んでいない。[machines.md](machines.md)）。
+入れるときに範囲の外なら、上のとおりインストーラが止まる。
+
+#### 値を変えるとき
+
+`hosts/ubuntu/<ホスト名>.env` の `GPU_POWER_LIMIT_W` を変えて、もう一度 `scripts/install-gpu-power-limit-ubuntu.sh` を流す（`/etc/default/gpu-power-limit` を書き直し、その場で入れ直す）。
+
+#### 外し方
+
+```bash
+scripts/install-gpu-power-limit-ubuntu.sh --remove   # unit を止めて disable し、置いた 3 つのファイルを消す（sudo）
+```
+
+`--remove` は、いま入っている上限と persistence mode を nvidia-smi では元へ戻さない（次の起動から入れなくなるだけ）。
+既定へ戻すなら再起動するか、`nvidia-smi -q -d POWER` の `Default Power Limit` の値を `sudo nvidia-smi -pl <W>` で入れる（persistence mode を切るなら `sudo nvidia-smi -pm 0`）。
+env の `GPU_POWER_LIMIT_W` も空にしておく（値が残っていると、次に `configure-ubuntu-hardware.sh` を流したときに入れ直される）。
 
 ### RAPL（CPU消費電力）の読み取り
 
@@ -747,6 +824,7 @@ bashの設定（[ADR 0003](adr/0003-ubuntuのbashにもpathを通す.md)）を�
 | HWEカーネル・対応NVIDIAモジュール | `scripts/install-hwe-kernel-ubuntu.sh` / apt。更新前の確認は `scripts/check-nvidia-kernel-modules-ubuntu.sh` |
 | ホストごとの差（GPUの割り当て・ドライバの条件・LED・電力） | `hosts/ubuntu/<ホスト名>.env`（スクリプト）、`home/hosts/<ホスト名>.nix`（Home Manager） |
 | GPU LED消灯 | 固定版OpenRGB / systemd system service |
+| GPUの電力の上限・persistence mode | systemd system service（`scripts/install-gpu-power-limit-ubuntu.sh`、値は `GPU_POWER_LIMIT_W`） |
 | RAPL読み取り権限 | `power`グループ / udevルール（`scripts/install-rapl-power-access-ubuntu.sh`） |
 | ComfyUIとPython依存 | ComfyUI専用venvまたはuv環境 |
 | Qwenモデル、Qwen user service | 専用の冪等インストールスクリプト |
