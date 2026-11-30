@@ -38,3 +38,4 @@ updated: 2026-12-01
 ## 作業ログ
 
 - 2026-12-01 04:19 [agent] 着手。issue 8 の仕組み(set-gpu-power-limit.sh・install-gpu-power-limit-ubuntu.sh・gpu-power-limit.service・tests/test_gpu_power_limit.py)を読んでいる
+- 2026-12-01 04:21 [agent] 実機(chibihamuntu)を ssh で読むだけ読んだ(sudo なし・何も変えていない。2026-11-30 19:20 UTC、ドライバ 595.99.02): `nvidia-smi --query-supported-clocks=gr --format=csv,noheader,nounits` は 210〜2115 MHz の 15 MHz 刻み 128 個(210 と 1695 はどちらも一覧にある)、clocks.max.graphics 2115、電力の上限 320.00 W・persistence Enabled。範囲の確かめはこの一覧の最小〜最大で行う形にする。決め: 起動時はクロックの値がだめでも電力の上限は入れる(逆も同じ。互いに止めない)。実装はサブエージェント(opus・medium)に任せる
