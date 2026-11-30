@@ -34,3 +34,7 @@ updated: 2026-12-01
 ## 進め方
 
 (エージェントが書く)
+
+## 作業ログ
+
+- 2026-12-01 04:19 [agent] 着手。issue 8 の仕組み(set-gpu-power-limit.sh・install-gpu-power-limit-ubuntu.sh・gpu-power-limit.service・tests/test_gpu_power_limit.py)を読んでいる
