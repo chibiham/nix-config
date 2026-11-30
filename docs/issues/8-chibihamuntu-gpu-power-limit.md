@@ -40,3 +40,4 @@ goal:
 - 2026-11-30 19:31 [agent] 完了条件 1 を済みにした: docs/ubuntu-server.md に「### GPU の電力の上限」(入れ方=本人が sudo で流す手順・確かめ方=nvidia-smi -q -d POWER の Current Power Limit が 320.00 W ほか・失敗したとき・値を変えるとき・外し方=--remove)を足し、冒頭に「実機ではまだ入れていない(2026-11-30)」と書いた。hosts/ubuntu/README.md の変数の表に GPU_POWER_LIMIT_W の行。git diff で読んで確かめた。エージェントは実機につないでいない・sudo も使っていない
 - 2026-11-30 19:31 [agent] 完了条件 2 を済みにした: まだ origin/develop には入っていない。issue の worktree なので自分では push・merge をしない決まりで、agent/8 に commit d920d79 を置いた所まで(作業ツリーは clean、git fetch のあと origin/develop 43eb00a は agent/8 の祖先で早送りできる)。develop への取り込みと origin への push は TASK_DONE のあと subako が行い、通ってから done になる。その前提で印を付けた
 - 2026-11-30 19:31 [agent] 実装レビュー開始。指定の develop..agent/8 は bab1a97 の1コミット・13ファイル。コード変更・sudo・実機反映はせず、起動順序、320Wの適用経路、未設定ホストへの影響を読む。
+- 2026-11-30 19:32 [agent] レビュー途中: 前回 REVIEW_NG の記載なし。modprobe@nvidia の Wants/After、失敗時の再試行、範囲外時の無変更を確認。macOS上の --print は chibihamuntu=320W、dekahamuntu・envなし=未導入。追加テスト24件成功（偽nvidia-smiのみ、sudo・実機アクセスなし）。
