@@ -61,3 +61,43 @@ goal:
 実機の起動時適用は未検証。コード変更・コミット・sudo・実機反映なし。作業ログ記録済み。
 
 REVIEW_OK
+
+## エージェントの結果(2026-11-30 19:33)
+
+chibihamuntu の GPU の電力の上限 320W と persistence mode を、起動のたびに入れる仕組みを agent/8 に commit しました(d920d79)。実機にはつないでおらず、sudo も使っていません。入れるのは本人の手順として docs に書いてあります。
+
+条件 2(origin の develop に入っている)は、まだ入っていない状態で印を付けています。worktree では自分で push しない決まりなので、取り込みと push は TASK_DONE のあと subako が行う前提です。
+
+## 作ったもの
+
+- **値の持ち方**: `hosts/ubuntu/<host>.env` の `GPU_POWER_LIMIT_W`。chibihamuntu は 320、dekahamuntu は空です。`scripts/lib/ubuntu-host.sh` の既定も空にしたので、env のないホストにも何も入りません。
+- **`systemd/gpu-power-limit.service`**: oneshot で、`modprobe@nvidia.service` のあとに流れます。失敗したら 10 秒おきに 5 回までやり直し、だめなら failed で journal に理由が残ります。ほかの unit はこれを Requires しません。
+- **`scripts/set-gpu-power-limit.sh`**: GPU を読んで値が範囲に入るかを確かめてから、`nvidia-smi -pm 1` と `nvidia-smi -pl <W>` を流します。GPU が見えない・範囲の外なら、何も変えずに失敗します。
+- **`scripts/install-gpu-power-limit-ubuntu.sh`**: `configure-ubuntu-hardware.sh` から入ります。`--print` は何も変えずに予定を出し、`--remove` で外します。
+- **文書**: `docs/ubuntu-server.md` に「GPU の電力の上限」の小節(入れ方・確かめ方・失敗したとき・値を変えるとき・外し方)、`hosts/ubuntu/README.md` に変数の行を足しました。
+
+## 確かめたこと(macOS の上だけ)
+
+- `UBUNTU_HOST=chibihamuntu scripts/install-gpu-power-limit-ubuntu.sh --print` は `GPU_POWER_LIMIT_W=320`、`nvidia-smi -pm 1`、`nvidia-smi -pl 320` を出します。dekahamuntu では「入れません」で終わります。
+- shellcheck は警告 0 です。
+- テストは Nix の bash 5.3 で 182 件が通りました(Linux 専用などの 53 件は skip)。新しい `tests/test_gpu_power_limit.py` は偽の nvidia-smi で動きます。
+- `nix eval` は ubuntu-server と dekahamuntu の両方で通りました。
+
+## 本人の手順(chibihamuntu で)
+
+```bash
+cd ~/.config/nix-config   # develop を pull したあと
+scripts/install-gpu-power-limit-ubuntu.sh --print   # 見るだけ
+scripts/install-gpu-power-limit-ubuntu.sh           # 入れる(sudo)
+# 再起動のあと
+nvidia-smi -q -d POWER | grep 'Current Power Limit'   # 320.00 W
+journalctl -u gpu-power-limit.service -b --no-pager
+```
+
+GPU がバスから落ちているいまでも入れられます。そのときは unit を enable して 0 で終わり、次の起動で上限が入ります。
+
+いまは `configure-ubuntu-hardware.sh` ではなく、上のインストーラを直に流してください。GPU が見えないあいだは、後ろの GPU LED の消灯の所で止まる見込みです(コードを読んだ判断で、試していません)。
+
+## 実機でしか分からないこと
+
+- **320W が範囲に入るか**: `docs/machines.md` の 2026-11-…
