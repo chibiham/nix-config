@@ -10,6 +10,7 @@ goal:
     done: false
   - text: origin の develop に入っている
     done: false
+updated: 2026-12-01
 ---
 # chibihamuntu の GPU のクロックの上限を起動のたびに固定する
 
