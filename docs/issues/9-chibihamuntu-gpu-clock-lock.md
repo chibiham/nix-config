@@ -1,5 +1,5 @@
 ---
-status: todo
+status: doing
 created: 2026-12-01
 assignee: agent
 related: ["#8"]
