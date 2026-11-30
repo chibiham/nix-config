@@ -1,4 +1,4 @@
-"""Hardware-free checks for the GPU power limit (set-gpu-power-limit, its installer and unit).
+"""Hardware-free checks for the GPU power limit and clock lock (set-gpu-power-limit, its installer and unit).
 
 Uses a fake nvidia-smi that records its arguments. Nothing here needs sudo or a GPU.
 """
@@ -19,6 +19,12 @@ BASH = os.environ.get("BASH_FOR_TESTS", "bash")
 
 GPU_3090 = "0, NVIDIA GeForce RTX 3090, 100.00, 390.00, 370.00"
 QUERY = ["--query-gpu=index,name,power.min_limit,power.max_limit,power.limit", "--format=csv,noheader,nounits"]
+# RTX 3090 の対応するクロック（2026-11-30 に実機で読んだ形: 大きい順、15 MHz 刻み、2115〜210）
+CLOCKS_3090 = "".join(f"{mhz}\n" for mhz in range(2115, 209, -15))
+
+
+def supported_clocks(index):
+    return ["-i", str(index), "--query-supported-clocks=gr", "--format=csv,noheader,nounits"]
 
 FAKE_NVIDIA_SMI = """#!/usr/bin/env python3
 import json, os, sys
@@ -32,13 +38,20 @@ if args[:1] == ['-pm']:
     sys.exit(int(os.environ.get('PM_EXIT', '0')))
 if args[:1] == ['-pl']:
     sys.exit(int(os.environ.get('PL_EXIT', '0')))
+if args[:1] == ['-lgc']:
+    sys.exit(int(os.environ.get('LGC_EXIT', '0')))
+if len(args) >= 3 and args[0] == '-i' and args[2] == '--query-supported-clocks=gr':
+    # GPU ごとに変えられる（SUPPORTED_CLOCKS_<番号>・SUPPORTED_CLOCKS_EXIT_<番号>）
+    i = args[1]
+    sys.stdout.write(os.environ.get('SUPPORTED_CLOCKS_' + i, os.environ.get('SUPPORTED_CLOCKS', '')))
+    sys.exit(int(os.environ.get('SUPPORTED_CLOCKS_EXIT_' + i, os.environ.get('SUPPORTED_CLOCKS_EXIT', '0'))))
 sys.exit(0)
 """
 
 
 def clean_env():
     # 呼び出し側の値（GPU_POWER_LIMIT_W など）が試験に混ざらないようにする
-    return {k: v for k, v in os.environ.items() if k not in ("GPU_POWER_LIMIT_W", "NVIDIA_SMI", "UBUNTU_HOST")}
+    return {k: v for k, v in os.environ.items() if k not in ("GPU_POWER_LIMIT_W", "GPU_CLOCK_LOCK_MHZ", "NVIDIA_SMI", "UBUNTU_HOST")}
 
 
 class Fake:
@@ -72,6 +85,7 @@ class SetGpuPowerLimitTests(unittest.TestCase):
             "NVIDIA_SMI": str(self.fake.smi),
             "CALLS": str(self.fake.calls_file),
             "LISTING": listing,
+            "SUPPORTED_CLOCKS": CLOCKS_3090,
             **env,
         }
         if not unset:
@@ -199,6 +213,222 @@ class SetGpuPowerLimitTests(unittest.TestCase):
         self.assertEqual(self.fake.calls(), [])
 
 
+class ClockLockTests(unittest.TestCase):
+    """GPU_CLOCK_LOCK_MHZ（nvidia-smi -lgc）。電力の上限とは独立に入切できる"""
+
+    def setUp(self):
+        self.fake = Fake()
+        self.addCleanup(self.fake.close)
+
+    def run_script(self, *args, watts="", clocks="210,1695", listing=GPU_3090 + "\n", **env):
+        if self.fake.calls_file.exists():
+            self.fake.calls_file.unlink()
+        full = {
+            **clean_env(),
+            "NVIDIA_SMI": str(self.fake.smi),
+            "CALLS": str(self.fake.calls_file),
+            "LISTING": listing,
+            "SUPPORTED_CLOCKS": CLOCKS_3090,
+            "GPU_POWER_LIMIT_W": watts,
+            "GPU_CLOCK_LOCK_MHZ": clocks,
+            **env,
+        }
+        return subprocess.run([BASH, str(SCRIPT), *args], env=full, capture_output=True, text=True)
+
+    def changes(self):
+        return [c for c in self.fake.calls() if c[:1] in (["-pm"], ["-pl"], ["-lgc"])]
+
+    def test_clock_only(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.fake.calls()
+        self.assertEqual(calls[:4], [QUERY, supported_clocks(0), ["-pm", "1"], ["-lgc", "210,1695"]])
+        self.assertEqual(len(calls), 5, calls)
+        self.assertTrue(calls[4][0].startswith("--query-gpu="), calls)
+        self.assertIn("clocks.max.graphics,clocks.gr", calls[4][0])
+        self.assertNotIn("-pl", [c[0] for c in calls])
+        self.assertIn("210〜1695 MHz", r.stdout)
+
+    def test_power_and_clock_in_order(self):
+        r = self.run_script(watts="320")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.fake.calls()
+        self.assertEqual(calls[:5], [QUERY, supported_clocks(0), ["-pm", "1"], ["-pl", "320"], ["-lgc", "210,1695"]])
+        self.assertIn("power.limit", calls[5][0])
+        self.assertIn("clocks.gr", calls[5][0])
+        # -lgc に -i は付けない: 見えている全部の GPU
+        self.assertEqual(self.changes(), [["-pm", "1"], ["-pl", "320"], ["-lgc", "210,1695"]])
+
+    def test_power_only_result_has_no_clock_fields(self):
+        r = self.run_script(watts="320", clocks="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.fake.calls()
+        self.assertEqual(calls[:3], [QUERY, ["-pm", "1"], ["-pl", "320"]])
+        self.assertEqual(calls[3], ["--query-gpu=index,name,persistence_mode,power.limit", "--format=csv,noheader"])
+        self.assertEqual(r.stdout.strip().splitlines()[-1], "GPU の電力の上限を 320W にし、persistence mode を入れました")
+
+    def test_both_empty_does_nothing(self):
+        r = self.run_script(clocks="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.fake.calls(), [])
+
+    BAD_CLOCKS = ("1695", "210-1695", "210, 1695", "a,b", "0,1695", "1695,210", "210,1695,1", " 210,1695", "210,")
+
+    def test_bad_clock_without_power_calls_nothing(self):
+        for value in self.BAD_CLOCKS:
+            with self.subTest(value=value):
+                r = self.run_script(clocks=value)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(self.fake.calls(), [])
+                self.assertIn("GPU_CLOCK_LOCK_MHZ", r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+
+    def test_bad_clock_still_sets_power(self):
+        for value in self.BAD_CLOCKS:
+            with self.subTest(value=value):
+                r = self.run_script(watts="320", clocks=value)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(self.changes(), [["-pm", "1"], ["-pl", "320"]])
+                # クロックの範囲は読まない
+                self.assertNotIn("--query-supported-clocks=gr", sum(self.fake.calls(), []))
+                self.assertIn("GPU_CLOCK_LOCK_MHZ", r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+
+    def test_bad_power_still_locks_clock(self):
+        r = self.run_script(watts="320W")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(self.changes(), [["-pm", "1"], ["-lgc", "210,1695"]])
+        self.assertIn("GPU_POWER_LIMIT_W", r.stderr)
+
+    def test_both_bad_calls_nothing(self):
+        r = self.run_script(watts="320W", clocks="1695")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.fake.calls(), [])
+        self.assertIn("GPU_POWER_LIMIT_W", r.stderr)
+        self.assertIn("GPU_CLOCK_LOCK_MHZ", r.stderr)
+
+    def test_clock_out_of_range(self):
+        for value in ("195,1695", "210,2130"):
+            for watts in ("", "320"):
+                with self.subTest(value=value, watts=watts):
+                    r = self.run_script(watts=watts, clocks=value)
+                    self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+                    self.assertIn("範囲の外", r.stderr)
+                    self.assertIn("210〜2115 MHz", r.stderr)
+                    self.assertIn("GPU 0 NVIDIA GeForce RTX 3090", r.stderr)
+                    self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                    if watts:
+                        self.assertEqual(self.changes(), [["-pm", "1"], ["-pl", "320"]])
+                    else:
+                        self.assertEqual(self.fake.calls(), [QUERY, supported_clocks(0)])
+
+    def test_edges_of_range_are_accepted(self):
+        r = self.run_script(clocks="210,2115")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(["-lgc", "210,2115"], self.fake.calls())
+
+    def test_power_out_of_range_still_locks_clock(self):
+        r = self.run_script(watts="400")
+        self.assertEqual(r.returncode, 4, r.stderr)
+        self.assertEqual(self.changes(), [["-pm", "1"], ["-lgc", "210,1695"]])
+        self.assertIn("100.00〜390.00W", r.stderr)
+
+    def test_both_out_of_range_changes_nothing(self):
+        r = self.run_script(watts="400", clocks="210,2130")
+        self.assertEqual(r.returncode, 4)
+        self.assertEqual(self.changes(), [])
+        self.assertEqual(len(r.stderr.strip().splitlines()), 2, r.stderr)
+
+    def test_bad_clock_and_power_out_of_range_is_4(self):
+        r = self.run_script(watts="400", clocks="1695")
+        self.assertEqual(r.returncode, 4)
+        self.assertEqual(self.changes(), [])
+
+    def test_one_gpu_out_of_range_locks_none(self):
+        listing = "0, GPU A, 100.00, 390.00, 370.00\n1, GPU B, 150.00, 180.00, 180.00\n"
+        clocks_b = "".join(f"{mhz}\n" for mhz in range(3090, 299, -15))
+        r = self.run_script(listing=listing, SUPPORTED_CLOCKS_1=clocks_b)
+        self.assertEqual(r.returncode, 4, r.stderr)
+        self.assertIn(supported_clocks(0), self.fake.calls())
+        self.assertIn(supported_clocks(1), self.fake.calls())
+        self.assertEqual(self.changes(), [])
+        self.assertIn("GPU 1 GPU B は 300〜3090 MHz", r.stderr)
+        self.assertNotIn("GPU 0", r.stderr)
+
+    def test_two_gpus_in_range(self):
+        listing = "0, NVIDIA GeForce RTX 5060 Ti, 150.00, 180.00, 180.00\n1, NVIDIA GeForce RTX 5060 Ti, 150.00, 180.00, 180.00\n"
+        r = self.run_script(listing=listing)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.changes(), [["-pm", "1"], ["-lgc", "210,1695"]])
+
+    def test_unreadable_supported_clocks_is_left_to_nvidia_smi(self):
+        for env in ({"SUPPORTED_CLOCKS": "[N/A]\n"}, {"SUPPORTED_CLOCKS": "", "SUPPORTED_CLOCKS_EXIT": "3"},
+                    {"SUPPORTED_CLOCKS": "Not Supported\n", "SUPPORTED_CLOCKS_EXIT": "2"}):
+            with self.subTest(env=env):
+                r = self.run_script(**env)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(["-lgc", "210,1695"], self.fake.calls())
+                self.assertIn("読めません", r.stdout)
+
+    def test_lgc_failure_fails(self):
+        r = self.run_script(watts="320", LGC_EXIT="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("nvidia-smi -lgc 210,1695", r.stderr)
+        self.assertIn(["-pl", "320"], self.fake.calls())
+
+    def test_lgc_failure_with_bad_power_is_1(self):
+        r = self.run_script(watts="400", LGC_EXIT="1")
+        self.assertEqual(r.returncode, 1)
+
+    def test_pm_failure_still_tries_lgc(self):
+        r = self.run_script(PM_EXIT="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(["-lgc", "210,1695"], self.fake.calls())
+
+    def test_gpu_not_visible_changes_nothing(self):
+        r = self.run_script(listing="Unable to determine the device handle\n", QUERY_EXIT="15")
+        self.assertEqual(r.returncode, 3)
+        self.assertEqual(self.fake.calls(), [QUERY])
+        self.assertIn("GPU が見えません", r.stderr)
+        r = self.run_script(listing="")
+        self.assertEqual(r.returncode, 3)
+        self.assertEqual(self.fake.calls(), [QUERY])
+
+    def test_check_changes_nothing(self):
+        for watts in ("", "320"):
+            with self.subTest(watts=watts):
+                r = self.run_script("--check", watts=watts)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.changes(), [])
+                self.assertIn(supported_clocks(0), self.fake.calls())
+        r = self.run_script("--check", clocks="210,2130")
+        self.assertEqual(r.returncode, 4)
+        self.assertEqual(self.changes(), [])
+        r = self.run_script("--check", watts="320", clocks="210,2130")
+        self.assertEqual(r.returncode, 4)
+        r = self.run_script("--check", watts="400")
+        self.assertEqual(r.returncode, 4)
+        self.assertEqual(self.changes(), [])
+        r = self.run_script("--check", watts="320", clocks="1695")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.changes(), [])
+        r = self.run_script("--check", watts="400", clocks="1695")
+        self.assertEqual(r.returncode, 4)
+
+    def test_print_never_calls_nvidia_smi(self):
+        for watts in ("", "320"):
+            with self.subTest(watts=watts):
+                r = self.run_script("--print", watts=watts)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.fake.calls(), [])
+                lines = r.stdout.splitlines()
+                self.assertTrue(any(line.endswith(" -pm 1") for line in lines), r.stdout)
+                self.assertTrue(any(line.endswith(" -lgc 210,1695") for line in lines), r.stdout)
+                self.assertEqual(any(line.endswith(" -pl 320") for line in lines), bool(watts), r.stdout)
+                self.assertIn("--query-supported-clocks=gr", r.stdout)
+
+
+
 class InstallerPrintTests(unittest.TestCase):
     def setUp(self):
         self.fake = Fake()
@@ -239,6 +469,43 @@ class InstallerPrintTests(unittest.TestCase):
         r = self.run_print("no-such-host-for-tests")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("入れません", r.stdout)
+
+    def test_chibihamuntu_prints_clock_lock(self):
+        r = self.run_print("chibihamuntu")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("GPU_CLOCK_LOCK_MHZ=210,1695", r.stdout)
+        self.assertIn("nvidia-smi -lgc 210,1695", r.stdout)
+        self.assertIn("GPU_POWER_LIMIT_W=320", r.stdout)
+        self.assertIn("nvidia-smi -pl 320", r.stdout)
+
+    def test_dekahamuntu_and_unknown_host_lock_nothing(self):
+        for host in ("dekahamuntu", "no-such-host-for-tests"):
+            with self.subTest(host=host):
+                r = self.run_print(host)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("入れません", r.stdout)
+                self.assertNotIn("-lgc", r.stdout)
+                self.assertNotIn("systemctl", r.stdout)
+
+    def test_clock_only_on_dekahamuntu(self):
+        r = self.run_print("dekahamuntu", GPU_CLOCK_LOCK_MHZ="210,1695")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.fake.calls(), [])
+        self.assertIn("GPU_CLOCK_LOCK_MHZ=210,1695", r.stdout)
+        self.assertIn("nvidia-smi -lgc 210,1695", r.stdout)
+        self.assertIn("nvidia-smi -pm 1", r.stdout)
+        self.assertIn("systemctl enable gpu-power-limit.service", r.stdout)
+        self.assertNotIn("nvidia-smi -pl", r.stdout)
+        self.assertNotIn("GPU_POWER_LIMIT_W=3", r.stdout)
+
+    def test_bad_clock_value_fails(self):
+        for value in ("1695", "1695,210", "210, 1695"):
+            for host in ("chibihamuntu", "dekahamuntu"):
+                with self.subTest(value=value, host=host):
+                    r = self.run_print(host, GPU_CLOCK_LOCK_MHZ=value)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("GPU_CLOCK_LOCK_MHZ", r.stderr)
+                    self.assertNotIn("systemctl", r.stdout)
 
     def test_caller_value_overrides_and_is_checked(self):
         r = self.run_print("dekahamuntu", GPU_POWER_LIMIT_W="160")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HWEカーネル、GPUの電力の上限（GPU_POWER_LIMIT_W が空でないとき）、GPU LEDの起動時消灯、RAPLの読み取り権限、
+# HWEカーネル、GPUの電力の上限・クロックの固定（GPU_POWER_LIMIT_W か GPU_CLOCK_LOCK_MHZ が空でないとき）、GPU LEDの起動時消灯、RAPLの読み取り権限、
 # ケースファンの制御（CASE_FAN_CONTROL=1 のとき）をまとめて反映する。OSは再起動しない。
 set -euo pipefail
 
@@ -8,17 +8,17 @@ if [[ $EUID -ne 0 ]]; then
   exec sudo /bin/bash "$(realpath "$0")" "$@"
 fi
 
-# ホストごとの設定（GPU_POWER_LIMIT_W・GPU_LED_OFF・CPU_POWER_READ・CASE_FAN_CONTROL）
+# ホストごとの設定（GPU_POWER_LIMIT_W・GPU_CLOCK_LOCK_MHZ・GPU_LED_OFF・CPU_POWER_READ・CASE_FAN_CONTROL）
 # shellcheck source=lib/ubuntu-host.sh
 source "$SCRIPT_DIR/lib/ubuntu-host.sh"
 
 bash "$SCRIPT_DIR/install-hwe-kernel-ubuntu.sh"
-# 電力の上限はLEDより先に入れる。GPUが見えないと、LEDのインストーラは消灯サービスの restart が失敗して
+# 電力の上限・クロックの固定はLEDより先に入れる。GPUが見えないと、LEDのインストーラは消灯サービスの restart が失敗して
 # ここで止まる（set -e）が、電力の上限のインストーラはGPUが見えなくてもunitを入れて次の起動に回す
-if [[ -n "$GPU_POWER_LIMIT_W" ]]; then
+if [[ -n "$GPU_POWER_LIMIT_W" || -n "$GPU_CLOCK_LOCK_MHZ" ]]; then
   bash "$SCRIPT_DIR/install-gpu-power-limit-ubuntu.sh"
 else
-  echo "GPUの電力の上限は入れません（GPU_POWER_LIMIT_W が空）"
+  echo "GPUの電力の上限もクロックの固定も入れません（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ が空）"
 fi
 if [[ "$GPU_LED_OFF" == 1 ]]; then
   bash "$SCRIPT_DIR/install-gpu-led-off-ubuntu.sh"

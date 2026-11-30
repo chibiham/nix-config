@@ -29,7 +29,7 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
 ├── hosts/ubuntu/      # Ubuntu機ごとのスクリプトの設定（<ホスト名>.env。ADR 0002）
 ├── Brewfile           # Homebrew一覧（両Mac共通・同じ内容）
 ├── udev/             # Ubuntuへ配るudevルール（RAPL読み取り権限）
-├── systemd/          # Ubuntuへ配るsystem unit（GPU LED消灯、GPUの電力の上限、fan2go）
+├── systemd/          # Ubuntuへ配るsystem unit（GPU LED消灯、GPUの電力の上限・クロックの固定、fan2go）
 ├── claude/skills/     # Nixで ~/.claude/skills に配るClaude Code skill（civitai-download）
 └── scripts/
     ├── bootstrap.sh       # 新しいMacの初期セットアップ
@@ -38,13 +38,13 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
     ├── bootstrap-ubuntu.sh # Ubuntu Serverの初期セットアップ（第1段）
     ├── install-tailscale-ubuntu.sh # Tailscale導入・認証
     ├── install-nvidia-driver-ubuntu.sh # Ubuntu推奨NVIDIAドライバ
-    ├── configure-ubuntu-hardware.sh # HWE・GPUの電力の上限・GPU起動時消灯・RAPL権限を反映（再起動なし）
+    ├── configure-ubuntu-hardware.sh # HWE・GPUの電力の上限・クロックの固定・GPU起動時消灯・RAPL権限を反映（再起動なし）
     ├── install-hwe-kernel-ubuntu.sh # HWE・対応NVIDIAモジュール
     ├── check-nvidia-kernel-modules-ubuntu.sh # カーネル更新・再起動の前にNVIDIAモジュールの版を確かめる（読むだけ）
     ├── install-gpu-led-off-ubuntu.sh # OpenRGBと消灯サービスの導入
     ├── turn-off-gpu-led.sh # ホストの設定で決めたGPUだけを消灯（既定はGigabyte RTX 3090）
-    ├── install-gpu-power-limit-ubuntu.sh # GPUの電力の上限（GPU_POWER_LIMIT_W。空なら入れない）とpersistence modeを起動のたびに入れる（systemd/gpu-power-limit.service。--print は何も変えない。--remove で外す）
-    ├── set-gpu-power-limit.sh # 上のunitが流す: nvidia-smi -pm 1・-pl <W>（範囲の外・GPUが見えなければ何も変えずに失敗）
+    ├── install-gpu-power-limit-ubuntu.sh # GPUの電力の上限（GPU_POWER_LIMIT_W）・クロックの上限の固定（GPU_CLOCK_LOCK_MHZ、-lgc。どちらも空なら入れない）とpersistence modeを起動のたびに入れる（systemd/gpu-power-limit.service。--print は何も変えない。--remove で外す）
+    ├── set-gpu-power-limit.sh # 上のunitが流す: nvidia-smi -pm 1・-pl <W>・-lgc <min>,<max>（範囲の外の設定は入れずに失敗。片方がだめでももう片方は入れる。GPUが見えなければ何も変えずに失敗）
     ├── install-rapl-power-access-ubuntu.sh # RAPL energy_ujをpowerグループへ（udev）
     ├── install-case-fan-control-ubuntu.sh # ケースファンをGPUの温度で回す（fan2go。CASE_FAN_RAD_* で簡易水冷のラジエーターのファンも max(GPU, CPU) で。--probe は読むだけ。--identify <N> [--stop] で見分ける。systemd/fan2go.service）
     ├── case-fan-gpu-temp.sh # fan2goのセンサー: GPUの温度の最大（読めなければ全開側）

@@ -1,7 +1,7 @@
 # Ubuntu機ごとの設定（scripts用）
 
 `scripts/*-ubuntu.sh` は `scripts/lib/ubuntu-host.sh` を読み、ホスト名（`UBUNTU_HOST`、なければ `hostname -s`）と同じ名前の `<ホスト名>.env` をここから読む。
-ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` だけは空で、電力の上限を入れない）。
+ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` と `GPU_CLOCK_LOCK_MHZ` だけは空で、電力の上限もクロックの固定も入れない）。
 
 Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/<ホスト名>.nix` に書く。ここは命令的なスクリプトの設定だけ。
 
@@ -29,6 +29,7 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 | `GPU_LED_MATCH` | `gigabyte.*rtx ?3090` | turn-off-gpu-led | OpenRGBの一覧の行（小文字）に当てる正規表現 |
 | `GPU_LED_COUNT` | `1` | turn-off-gpu-led | 一致すべき台数。違えば何も変えずに失敗 |
 | `GPU_POWER_LIMIT_W` | 空 | configure-ubuntu-hardware, install-gpu-power-limit | GPU の電力の上限（ワット、正の整数）。起動のたびに、見えている全部の GPU に `nvidia-smi -pm 1`・`nvidia-smi -pl <値>` を入れる（`gpu-power-limit.service`）。空なら入れない。ほかの既定と違い、chibihamuntu の値（`320`）を既定にしない（env のないホストに勝手に上限を入れないため）。dekahamuntu は空 |
+| `GPU_CLOCK_LOCK_MHZ` | 空 | configure-ubuntu-hardware, install-gpu-power-limit | GPU のクロックの上限の固定（`<min>,<max>` MHz、正の整数 2 つをカンマで。空白なし。min ≤ max）。起動のたびに、見えている全部の GPU に `nvidia-smi -lgc <min>,<max>` を入れる（`GPU_POWER_LIMIT_W` と同じ `gpu-power-limit.service`。persistence mode も入れる）。範囲は GPU ごとの `nvidia-smi --query-supported-clocks=gr` の最小〜最大（外なら固定しない）。電力の上限とは独立（片方だけでもよく、起動のときは片方の値がだめでももう片方は入る）。空なら固定しない。chibihamuntu は `210,1695`（RTX 3090 の定格のブーストを上限に。実機ではまだ入れていない、2026-12-01）、dekahamuntu は空 |
 | `CPU_POWER_READ` | `1` | configure-ubuntu-hardware | 0ならpowercap（RAPL）の読み取り権限を入れない |
 | `CASE_FAN_CONTROL` | `0` | configure-ubuntu-hardware, install-case-fan-control | 1ならケースファンをGPU（とCPU）の温度で回す（fan2go）。0なら入れない（入れたものは `--uninstall` で外す） |
 | `CASE_FAN_MODULE` | `nct6775` | install-case-fan-control | Super I/O のドライバ。`/etc/modules-load.d/case-fan-control.conf` に書いて起動のたびに読み込む |

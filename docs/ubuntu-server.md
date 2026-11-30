@@ -184,7 +184,7 @@ CUDA Toolkitはこの段階では導入しない。ComfyUI/PyTorchが必要と�
 
 ## HWEカーネル・GPU LED・RAPL
 
-HWEカーネルの追加、GPUの電力の上限（ホストの設定の `GPU_POWER_LIMIT_W` が空でなければ）、GPU LEDの起動時消灯、RAPL（CPU消費電力）の読み取り権限（ホストの設定が `CASE_FAN_CONTROL=1` ならケースファンの制御も）をまとめて反映する:
+HWEカーネルの追加、GPUの電力の上限・クロックの上限の固定（ホストの設定の `GPU_POWER_LIMIT_W` か `GPU_CLOCK_LOCK_MHZ` が空でなければ）、GPU LEDの起動時消灯、RAPL（CPU消費電力）の読み取り権限（ホストの設定が `CASE_FAN_CONTROL=1` ならケースファンの制御も）をまとめて反映する:
 
 ```bash
 ~/.config/nix-config/scripts/configure-ubuntu-hardware.sh
@@ -268,7 +268,8 @@ I2Cデバイスを全ユーザーへ開放する設定も不要。OpenRGBの設�
 
 ### GPU の電力の上限
 
-**実機ではまだ入れていない（2026-11-30）。入れるのは本人（sudo が要る）。** issue 8。
+**本人が実機に入れた（2026-11-30 15:08 UTC。再起動のあとも 320.00 W・persistence mode Enabled）。入れるのは本人（sudo が要る）。** issue 8。
+同じ仕組みでクロックの上限も固定できる（下の「[GPU のクロックの上限の固定](#gpu-のクロックの上限の固定)」。issue 9）。
 
 起動のたびに、見えている全部の NVIDIA GPU に電力の上限（ワット）と persistence mode を入れる。
 値はホストの設定の `GPU_POWER_LIMIT_W`（`hosts/ubuntu/<ホスト名>.env`）。chibihamuntu は `320`
@@ -280,9 +281,10 @@ I2Cデバイスを全ユーザーへ開放する設定も不要。OpenRGBの設�
 仕組み:
 
 - `systemd/gpu-power-limit.service`（oneshot）が起動のたびに `/usr/local/sbin/set-gpu-power-limit`（`scripts/set-gpu-power-limit.sh`）を流す。
-  値は `/etc/default/gpu-power-limit`（インストーラが env から書く）
+  値は `/etc/default/gpu-power-limit`（インストーラが env から書く。`GPU_POWER_LIMIT_W=…` と `GPU_CLOCK_LOCK_MHZ=…` の 2 行）
 - スクリプトは GPU を読み（`nvidia-smi --query-gpu=index,name,power.min_limit,power.max_limit,power.limit`）、値がどれかの GPU の設定できる範囲（min〜max）の外なら何も変えずに失敗する。
-  範囲に入れば `nvidia-smi -pm 1` → `nvidia-smi -pl <W>`（`-i` なし。全部の GPU）を流し、結果を出す
+  範囲に入れば `nvidia-smi -pm 1` → `nvidia-smi -pl <W>`（`-i` なし。全部の GPU）を流し、結果を出す。
+  クロックの固定も設定されていれば、`-pl` のあとに `nvidia-smi -lgc <min>,<max>` を流す（下の節）
 - unit は NVIDIA のドライバを先に読み込ませる（`Wants=`・`After=modprobe@nvidia.service`。起動の早い時点では nvidia-smi が GPU を読めないことがある。下の「[再起動のあと GPU の温度が読めず全開になる](#再起動のあと-gpu-の温度が読めず全開になる2026-11-16-に直した)」）。
   それでも読めなければ 10 秒おきにやり直す（300 秒に 5 回まで。GPU LED の消灯と同じ）。何度やってもだめなら failed で残り、理由が journal に残る。起動は止めない
 - 値の形が違う・範囲の外のときは、やり直しても変わらないのでやり直さない
@@ -292,15 +294,17 @@ I2Cデバイスを全ユーザーへ開放する設定も不要。OpenRGBの設�
 ```bash
 cd ~/.config/nix-config
 # 1. 置く予定のファイルと流すコマンドを見る（sudo 不要。何も変えない）。GPU_POWER_LIMIT_W=320 と nvidia-smi -pl 320 が出る
+#    （chibihamuntu は GPU_CLOCK_LOCK_MHZ=210,1695 と nvidia-smi -lgc 210,1695 も出る。下の「GPU のクロックの上限の固定」）
 scripts/install-gpu-power-limit-ubuntu.sh --print
 # 2. 入れる（sudo）。configure-ubuntu-hardware.sh を流しても、GPU_POWER_LIMIT_W が空でないのでこれが流れる
+#    （GPU_CLOCK_LOCK_MHZ も空でなければ、クロックの固定も一緒に入る）
 scripts/install-gpu-power-limit-ubuntu.sh
 ```
 
 インストーラは、置く前にいまの GPU で値が範囲に入るかを確かめ、範囲の外なら何も置かずに止まる。
 入ったら unit を enable して、その場で一度流す（`systemctl restart`）。
 
-**GPU がバスから落ちているいま（2026-11-28 から再起動待ち）でも入れられる。** GPU が見えない（nvidia-smi が失敗する・30 秒で返らない）ときは、
+**GPU がバスから落ちているとき（2026-11-28〜30 の再起動待ちのときのように）でも入れられる。** GPU が見えない（nvidia-smi が失敗する・30 秒で返らない）ときは、
 範囲は確かめずに unit を入れて enable し、「いまは入れられなかった。次の起動で入る」と出して 0 で終わる。次の起動で入る。
 ただし `configure-ubuntu-hardware.sh` は、電力の上限を入れたあとの GPU LED の消灯で、消灯サービスの起動が失敗して止まる見込み（GPU が見えないため。試していない）。
 いま入れるなら `install-gpu-power-limit-ubuntu.sh` を直に流す。
@@ -313,6 +317,7 @@ nvidia-smi -q -d POWER | grep -E 'Current Power Limit|Default Power Limit|Min Po
 nvidia-smi --query-gpu=persistence_mode,power.limit --format=csv   # Enabled, 320.00 W
 systemctl status gpu-power-limit.service --no-pager                # active (exited)、enabled
 journalctl -u gpu-power-limit.service -b --no-pager                # 「GPU の電力の上限を 320W にし、persistence mode を入れました」
+                                                    # （クロックの固定も入れたら「GPU の電力の上限を 320W、クロックの上限を 210〜1695 MHz に固定し、…」）
 ```
 
 再起動のあとにも同じものを見る（起動のたびに入っているか）。
@@ -326,8 +331,10 @@ journalctl -u gpu-power-limit.service -b --no-pager                # 「GPU の�
 - 範囲の外: 「電力の上限 <W>W は範囲の外です（GPU 0 … は <min>〜<max>W）。何も変えていません」。やり直さない。env の値を範囲に入れて入れ直す
 - `nvidia-smi -pm 1` か `-pl` が失敗: 「nvidia-smi -pl 320 が失敗しました」など。-pm が失敗しても -pl は試す
 
-320W が 3090 の範囲に入るかは実機ではまだ確かめていない（2026-11-13 に読んだ上限は 370W、設定できる最大は 390W。最小は読んでいない。[machines.md](machines.md)）。
-入れるときに範囲の外なら、上のとおりインストーラが止まる。
+電力の上限とクロックの固定の両方が設定されているときは、片方がだめでももう片方は入る（下の節）。
+
+320W は 3090 の範囲に入った（2026-11-30 に入れて 320.00 W。2026-11-13 に読んだ上限は 370W、設定できる最大は 390W。[machines.md](machines.md)）。
+ほかの値で入れるときに範囲の外なら、上のとおりインストーラが止まる。
 
 #### 値を変えるとき
 
@@ -342,6 +349,91 @@ scripts/install-gpu-power-limit-ubuntu.sh --remove   # unit を止めて disable
 `--remove` は、いま入っている上限と persistence mode を nvidia-smi では元へ戻さない（次の起動から入れなくなるだけ）。
 既定へ戻すなら再起動するか、`nvidia-smi -q -d POWER` の `Default Power Limit` の値を `sudo nvidia-smi -pl <W>` で入れる（persistence mode を切るなら `sudo nvidia-smi -pm 0`）。
 env の `GPU_POWER_LIMIT_W` も空にしておく（値が残っていると、次に `configure-ubuntu-hardware.sh` を流したときに入れ直される）。
+`--remove` はクロックの固定も外さない（下の節の「外し方」）。
+
+### GPU のクロックの上限の固定
+
+**実機ではまだ入れていない（2026-12-01）。入れるのは本人（sudo が要る）。** issue 9。
+
+起動のたびに、見えている全部の NVIDIA GPU のクロック（graphics）を `nvidia-smi -lgc <min>,<max>` で決めた範囲に固定する。
+値はホストの設定の `GPU_CLOCK_LOCK_MHZ`（`<min>,<max>` MHz。正の整数 2 つをカンマで、空白なし、min ≤ max）。
+chibihamuntu は `210,1695`（RTX 3090 の定格のブースト 1695 MHz を上限にする。下限 210 は対応するクロックの最小）。
+dekahamuntu と env のないホストは空で、固定しない。1 つだけの書き方（`1695`）は受けない（形が違うとして失敗）。
+
+なぜ: chibihamuntu の RTX 3090 は、320W の電力の上限を入れていても、SDXL の LoRA 学習を起こして数十秒で PCIe から落ちた
+（`Xid 79`。2026-11-28 21:19 UTC と 2026-11-30 15:42 UTC）。見立ては、学習の立ち上がりの一瞬の電力の跳ね上がりで、平均を抑える `-pl` では止まらない、というもの。
+クロックの上限を固定すると跳ね上がりが小さくなる見込み。**見立ても、固定で Xid 79 が減るかも、学習がどれだけ遅くなるかも確かめていない（未確認）。**
+
+仕組み（電力の上限と同じもの）:
+
+- 同じ unit（`gpu-power-limit.service`）・同じスクリプト（`/usr/local/sbin/set-gpu-power-limit`）・同じ `/etc/default/gpu-power-limit`（`GPU_CLOCK_LOCK_MHZ=…` の行）で入る
+- 電力の上限とは独立: 片方だけ・両方・どちらもなし、のどれでもよい。persistence mode は、どちらか 1 つでも入れるなら入れる
+  （persistence mode がないと、GPU を使うプロセスがないあいだにドライバが GPU を手放して固定が消えうる）。`-lgc` も再起動で消えるので、起動のたびに入れる
+- スクリプトは GPU ごとに対応するクロック（`nvidia-smi -i <番号> --query-supported-clocks=gr --format=csv,noheader,nounits`）を読み、
+  min と max の両方が最小〜最大に入るかを確かめる。どれか 1 台でも外なら、クロックはどの GPU にも固定しない。
+  対応するクロックが読めない GPU（`[N/A]` など）は確かめを飛ばし、`nvidia-smi -lgc` に任せる
+- 流す順: GPU を読む → 範囲を確かめる → `nvidia-smi -pm 1` → `nvidia-smi -pl <W>`（電力の上限があれば）→ `nvidia-smi -lgc <min>,<max>`（`-i` なし。全部の GPU）→ 結果を出す（`clocks.max.graphics,clocks.gr` も）
+- 起動のときは、2 つの設定は互いを止めない: クロックの値の形が違う・範囲の外でも電力の上限は入り、逆も同じ。だめだったほうはその設定について何も変えず、
+  理由を journal に 1 行残して失敗で終わる（電力の上限は保護なので、クロックの値の間違いで巻き添えにしない）
+- インストーラ（人が流す）は厳しい: どちらかの値の形が違う・GPU が見えていて範囲の外なら、何も置かずに止まる
+
+2026-11-30 19:20 UTC に chibihamuntu で読んだ事実（ドライバ 595.99.02）: 対応するクロックは 210〜2115 MHz・15 MHz 刻み（128 個。210 と 1695 は一覧にある）、
+負荷なしで `clocks.max.graphics` は 2115 MHz・`clocks.gr` は 210 MHz。
+確かめていないこと: `-lgc` のあと `clocks.max.graphics` の表示が 1695 に変わるか（変わらないかもしれない）、`-lgc` が範囲の外・一覧にない値を断るか丸めるか、
+dekahamuntu（5060 Ti）で対応するクロックが読めるか。
+
+#### 入れ方（本人が流す。sudo が要る）
+
+```bash
+cd ~/.config/nix-config
+git pull --ff-only   # この変更（issue 9）を取り込む
+# 1. 置く予定のファイルと流すコマンドを見る（sudo 不要。何も変えない）。GPU_CLOCK_LOCK_MHZ=210,1695 と nvidia-smi -lgc 210,1695 が出る
+scripts/install-gpu-power-limit-ubuntu.sh --print
+# 2. 入れる（sudo。再起動は要らない。unit を起こし直すので、その場で入る。電力の上限も入れ直す）
+scripts/install-gpu-power-limit-ubuntu.sh
+```
+
+#### 確かめ方
+
+```bash
+nvidia-smi --query-supported-clocks=gr --format=csv,noheader,nounits   # 対応するクロック（大きい順。nvidia-smi -q -d SUPPORTED_CLOCKS でも読める）
+nvidia-smi --query-gpu=clocks.max.graphics,clocks.gr --format=csv      # clocks.max.graphics が 1695 に変わるかは未確認（いまは 2115）
+systemctl status gpu-power-limit.service --no-pager                    # active (exited)、enabled
+journalctl -u gpu-power-limit.service -b --no-pager                    # 「…クロックの上限を 210〜1695 MHz に固定し、persistence mode を入れました」
+# 負荷中（学習・生成中）に clocks.gr が 1695 MHz を超えないこと（Ctrl-C で止める）
+nvidia-smi --query-gpu=clocks.gr,power.draw --format=csv -l 1
+```
+
+確かなのは「負荷中の `clocks.gr` が上限を超えない」ほう。`clocks.max.graphics` の表示は変わらないかもしれないので、それだけで判断しない。
+再起動のあとにも同じものを見る（起動のたびに入っているか）。
+
+#### 失敗したとき
+
+理由は `journalctl -u gpu-power-limit.service -b` に 1 行で残る。電力の上限は入る（電力の上限のほうもだめでなければ）:
+
+- 形が違う: 「GPU_CLOCK_LOCK_MHZ は <min>,<max>（…）にしてください: …」。やり直さない
+- 範囲の外: 「クロックの上限 <min>〜<max> MHz は範囲の外です（GPU 0 … は 210〜2115 MHz）。クロックは固定していません」。やり直さない
+- `nvidia-smi -lgc` が失敗: 「nvidia-smi -lgc 210,1695 が失敗しました」。unit が 10 秒おきにやり直す
+- GPU が見えない: 電力の上限の節と同じ
+
+形が違う・範囲の外のときは、env の値を直して入れ直す（下の「値を変えるとき」）。
+
+#### 値を変えるとき
+
+`hosts/ubuntu/<ホスト名>.env` の `GPU_CLOCK_LOCK_MHZ` を変えて、もう一度 `scripts/install-gpu-power-limit-ubuntu.sh` を流す（その場で入れ直す）。
+
+#### 外し方
+
+クロックの固定だけ外す（電力の上限は残す）:
+
+```bash
+# 1. hosts/ubuntu/<ホスト名>.env の GPU_CLOCK_LOCK_MHZ を空にしてから
+scripts/install-gpu-power-limit-ubuntu.sh   # 次の起動から固定しない。「前に固定したクロックはそのまま残っています」と出る
+# 2. いますぐ外すなら（再起動でも外れる）
+sudo nvidia-smi -rgc
+```
+
+インストーラは `-rgc` を流さない。電力の上限もクロックの固定も全部外すなら、上の節の `--remove`（これも `-rgc` は流さないので、いま外すなら `sudo nvidia-smi -rgc` か再起動）。
 
 ### RAPL（CPU消費電力）の読み取り
 
@@ -824,7 +916,7 @@ bashの設定（[ADR 0003](adr/0003-ubuntuのbashにもpathを通す.md)）を�
 | HWEカーネル・対応NVIDIAモジュール | `scripts/install-hwe-kernel-ubuntu.sh` / apt。更新前の確認は `scripts/check-nvidia-kernel-modules-ubuntu.sh` |
 | ホストごとの差（GPUの割り当て・ドライバの条件・LED・電力） | `hosts/ubuntu/<ホスト名>.env`（スクリプト）、`home/hosts/<ホスト名>.nix`（Home Manager） |
 | GPU LED消灯 | 固定版OpenRGB / systemd system service |
-| GPUの電力の上限・persistence mode | systemd system service（`scripts/install-gpu-power-limit-ubuntu.sh`、値は `GPU_POWER_LIMIT_W`） |
+| GPUの電力の上限・クロックの上限の固定・persistence mode | systemd system service（`scripts/install-gpu-power-limit-ubuntu.sh`、値は `GPU_POWER_LIMIT_W`・`GPU_CLOCK_LOCK_MHZ`） |
 | RAPL読み取り権限 | `power`グループ / udevルール（`scripts/install-rapl-power-access-ubuntu.sh`） |
 | ComfyUIとPython依存 | ComfyUI専用venvまたはuv環境 |
 | Qwenモデル、Qwen user service | 専用の冪等インストールスクリプト |

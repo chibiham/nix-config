@@ -4,7 +4,7 @@
 # ホスト名は UBUNTU_HOST（なければ `hostname -s`）で決め、
 # hosts/ubuntu/<ホスト名>.env があれば読む。変数の意味は hosts/ubuntu/README.md。
 #
-# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W だけは空。下のコメント）。
+# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ だけは空。下のコメント）。
 # hosts/ubuntu/ にファイルがないホストでも、これまでどおりに動く。
 # 呼び出し側の環境変数で個別に上書きできる（例: COMFY_CUDA_DEVICES=1 install-comfyui-ubuntu.sh）。
 
@@ -48,6 +48,9 @@ unset _ubuntu_host_repo
 # GPU の電力の上限（ワット。install-gpu-power-limit-ubuntu.sh が入れ、起動のたびに入る。見えている全部の GPU に同じ値）。
 # 空なら入れない。ほかの既定と違い chibihamuntu の値（320）にしない: env のないホストに勝手に上限を入れないため
 : "${GPU_POWER_LIMIT_W:=}"
+# GPU のクロックの上限の固定（<min>,<max> MHz。同じインストーラ・同じ unit が、起動のたびに見えている全部の GPU に
+# nvidia-smi -lgc <min>,<max> を入れる）。電力の上限とは独立。空なら固定しない。既定を空にする理由は GPU_POWER_LIMIT_W と同じ
+: "${GPU_CLOCK_LOCK_MHZ:=}"
 
 # CPU消費電力（powercapのenergy_uj）の読み取り権限
 : "${CPU_POWER_READ:=1}"

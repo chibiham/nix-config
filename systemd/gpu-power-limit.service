@@ -1,6 +1,8 @@
 # install-gpu-power-limit-ubuntu.sh が /etc/systemd/system/gpu-power-limit.service として置く。
-# 起動のたびに、見えている全部の NVIDIA GPU に電力の上限（GPU_POWER_LIMIT_W ワット）と persistence mode を入れる
-# （/usr/local/sbin/set-gpu-power-limit）。値は /etc/default/gpu-power-limit（同じインストーラが hosts/ubuntu/<ホスト名>.env から書く）。
+# 起動のたびに、見えている全部の NVIDIA GPU に電力の上限（GPU_POWER_LIMIT_W ワット）・クロックの上限の固定
+# （GPU_CLOCK_LOCK_MHZ。nvidia-smi -lgc <min>,<max>）と persistence mode を入れる（/usr/local/sbin/set-gpu-power-limit）。
+# 2 つは独立で、片方の値がだめでももう片方は入る（だめだったほうは journal に残り、失敗で終わる）。
+# 値は /etc/default/gpu-power-limit（同じインストーラが hosts/ubuntu/<ホスト名>.env から書く）。
 #
 # 起動の早い時点では、NVIDIA のドライバやデバイスのノード（/dev/nvidia*）がまだできておらず、nvidia-smi（NVML）が
 # GPU を読めないことがある（2026-11-16 の chibihamuntu の再起動で、fan2go が起動したのはノードができる 0.03 秒前だった。
@@ -9,9 +11,10 @@
 # GPU がバスから落ちていると nvidia-smi が固まることがあるので、1 回の時間も区切る。
 # 何度やってもだめなら failed で残り、理由は journal（journalctl -u gpu-power-limit.service -b）に残る。
 # 起動は止めない（multi-user.target からは WantedBy=（Wants）で、ほかの unit はこれを Requires しない）。
-# 値の形が違う（終了コード 2）・範囲の外（4）は、やり直しても変わらないのでやり直さない。
+# 値の形が違う（終了コード 2）・範囲の外（4）は、やり直しても変わらないのでやり直さない（nvidia-smi の -pm・-pl・-lgc の
+# 失敗（1）が重なったときは 1 で終わってやり直す。やり直しは冪等）。
 [Unit]
-Description=Set NVIDIA GPU power limit and persistence mode
+Description=Set NVIDIA GPU power limit, GPU clock lock and persistence mode
 After=systemd-modules-load.service nvidia-persistenced.service
 # modprobe@ は失敗しても成功で終わるので、ドライバのない機械でもここでは止まらない（そのときは下の ExecStart が失敗する）
 Wants=modprobe@nvidia.service
@@ -22,7 +25,7 @@ StartLimitBurst=5
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/set-gpu-power-limit
-# 入れる値（GPU_POWER_LIMIT_W）。ないとき・空のときは何もしない
+# 入れる値（GPU_POWER_LIMIT_W・GPU_CLOCK_LOCK_MHZ）。ないとき・どちらも空のときは何もしない
 EnvironmentFile=-/etc/default/gpu-power-limit
 TimeoutStartSec=60
 RemainAfterExit=yes

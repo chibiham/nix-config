@@ -24,13 +24,13 @@ Nix + Home Manager によるmacOS / Ubuntu環境構築。
     ├── bootstrap-ubuntu.sh # Ubuntu Serverの初期セットアップ
     ├── install-tailscale-ubuntu.sh # Tailscale導入・認証
     ├── install-nvidia-driver-ubuntu.sh # Ubuntu推奨NVIDIAドライバ
-    ├── configure-ubuntu-hardware.sh # HWE・GPUの電力の上限・GPU起動時消灯などを反映（再起動なし）
+    ├── configure-ubuntu-hardware.sh # HWE・GPUの電力の上限・クロックの固定・GPU起動時消灯などを反映（再起動なし）
     ├── install-hwe-kernel-ubuntu.sh # HWE・対応NVIDIAモジュール
     ├── check-nvidia-kernel-modules-ubuntu.sh # カーネル更新の前にNVIDIAモジュールを確かめる
     ├── install-gpu-led-off-ubuntu.sh # OpenRGBと消灯サービスの導入
     ├── turn-off-gpu-led.sh # ホストの設定で決めたGPUだけを消灯
-    ├── install-gpu-power-limit-ubuntu.sh # GPUの電力の上限を起動のたびに入れるサービスの導入
-    ├── set-gpu-power-limit.sh # ホストの設定の電力の上限とpersistence modeを入れる
+    ├── install-gpu-power-limit-ubuntu.sh # GPUの電力の上限・クロックの上限の固定（GPU_CLOCK_LOCK_MHZ）を起動のたびに入れるサービスの導入
+    ├── set-gpu-power-limit.sh # ホストの設定の電力の上限・クロックの固定（nvidia-smi -lgc）とpersistence modeを入れる
     ├── install-comfyui-ubuntu.sh # ComfyUI・専用Python環境・自動起動
     ├── install-diffusion-pipe-ubuntu.sh # Anima LoRA学習環境
     ├── install-applio-ubuntu.sh # Applio（RVC学習・リアルタイム音声変換）
