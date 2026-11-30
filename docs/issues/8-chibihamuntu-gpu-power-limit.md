@@ -32,3 +32,7 @@ updated: 2026-11-30
 ## 進め方
 
 (エージェントが書く)
+
+## 作業ログ
+
+- 2026-11-30 19:20 [agent] 着手。先例(gpu-led-off・configure-ubuntu-hardware.sh・ubuntu-host.sh)を読んでから、実装をサブエージェント(opus・medium)に任せる
