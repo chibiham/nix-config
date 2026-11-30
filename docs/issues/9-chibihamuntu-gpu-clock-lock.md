@@ -64,3 +64,46 @@ goal:
 コード変更・コミット・sudo・実機反映なし。実機での制限動作・再起動後の確認は未実施。作業ログに記録済み。
 
 REVIEW_OK
+
+## エージェントの結果(2026-12-01 04:33)
+
+クロックの上限の固定(`GPU_CLOCK_LOCK_MHZ`、`nvidia-smi -lgc`)を issue 8 の仕組みに足し、agent/9 に commit `14b0005` を置いた。実機にはまだ入れていない(入れるのは本人)。origin/develop にもまだ入っていない(取り込みと push は subako がする)。
+
+## 入ったもの
+
+- **値**: chibihamuntu は `210,1695`、dekahamuntu と既定は空(何もしない。`--print` は「入れません」のまま)。
+- **入り方**: 電力の上限と同じ `gpu-power-limit.service`・`/etc/default/gpu-power-limit` で、起動のたびに `-pm 1` → `-pl 320` → `-lgc 210,1695` の順に流す。
+- **範囲の確かめ**: GPU ごとに `nvidia-smi --query-supported-clocks=gr` の最小〜最大に入るかを見る。形が違う・範囲の外なら `-lgc` を流さず、journal に 1 行残して失敗で終わる。起動は止めず、やり直しもしない。
+- **電力の上限の動き**: `GPU_CLOCK_LOCK_MHZ` が空なら、nvidia-smi の呼び出しも出力も前と同じ(既存のテスト 24 件は書き換えずに通る)。
+
+## 自分で決めたこと
+
+- **起動時は片方がだめでも、もう片方は入れる**。クロックの値が間違っていても 320W の上限は入る(逆も同じ)。完了条件の「何も変えずに」は、だめだった設定については何も変えない、という意味で読んだ。両方とも入れない形がよければ直す。
+- **インストーラ(人が流す)は厳しいまま**。どちらかの値の形が違う・範囲の外なら、何も置かずに止まる。
+- **`-rgc` はスクリプトから流さない**。クロックを切って入れ直したときと `--remove` のときは、`sudo nvidia-smi -rgc` を案内するだけ(電力の上限を戻さないのと同じ扱い)。
+- **実機を ssh で読んだ**(sudo なし、何も変えていない)。範囲の確かめを実際の出力に合わせるためで、読んだのは nvidia-smi の query、チェックアウトのブランチ、`/etc/default/gpu-power-limit`。対応するクロックは 210〜2115 MHz の 15 MHz 刻みで、210 と 1695 はどちらも一覧にある。
+
+## 確かめ
+
+- bash 5.3 で `python3 -m unittest discover -s tests` が 208 件 OK(skip 53)。うち `test_gpu_power_limit` は 50 件(26 件足した)。
+- shellcheck は警告 0。
+- `--print` は chibihamuntu で `GPU_CLOCK_LOCK_MHZ=210,1695` と `nvidia-smi -lgc 210,1695` を出す。
+- nix eval(4 構成)と `nix flake check --no-build` は通った、とサブエージェントが報告している(自分では流し直していない)。
+
+## 本人の手順(chibihamuntu で。再起動は要らない)
+
+develop に入ったあとに流す。詳しくは docs/ubuntu-server.md の「GPU のクロックの上限の固定」。
+
+```bash
+cd ~/.config/nix-config && git pull --ff-only
+scripts/install-gpu-power-limit-ubuntu.sh --print   # 見るだけ
+scripts/install-gpu-power-limit-ubuntu.sh           # sudo。その場で入る
+nvidia-smi --query-gpu=clocks.max.graphics,clocks.gr --format=csv
+nvidia-smi --query-gpu=clocks.gr,power.draw --format=csv -l 1   # 学習中に clocks.gr が 1695 を超えないこと
+```
+
+外すときは、env の `GPU_CLOCK_LOCK_MHZ` を空にして流し直し、`sudo nvidia-smi -rgc` を流す(再起動でも外れる)。
+
+## 確かめていないこと
+
+- インストーラの sudo の道(…
