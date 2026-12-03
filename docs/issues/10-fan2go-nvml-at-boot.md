@@ -65,3 +65,37 @@ goal:
 検証: macOS で137件、失敗0・skip35。ShellCheck 指摘0。模擬環境の実行で、古い unit・failsafe は終了1、現行 unit は終了0、対象ファイル不変を確認。実機反映・再起動は未実施。コード変更・コミットなし。
 
 REVIEW_OK
+
+## エージェントの結果(2026-12-04 03:03)
+
+dekahamuntu がまた全開になったのは、2026-11-16 に直した unit が dekahamuntu に入っていなかったからです。直しそのものは develop に既にあり、今回 unit は変えていません。dekahamuntu に入れる作業は本人の手順として残っています。
+
+## 原因
+- **dekahamuntu**: 入っている unit は 2026-11-13 の古い版で、NVIDIA のデバイスをパスで許しています。2026-12-03 17:43:24 UTC の起動で systemd が「Couldn't stat device /dev/nvidiactl」を出し、ノードができたのはその 1.7 秒後でした。違うのは unit だけで、センサーのスクリプトと `fan2go.yaml` はチェックアウトと同じです。
+- **chibihamuntu**: 直した unit(`char-nvidia` と `modprobe@nvidia`)が入っています。2026-12-03 17:35 UTC の起動では、起こし直しなしで `ok 57 gpus=1` でした。
+- **ノードがあとからできる場合**(dekahamuntu の順): 手元のコンテナ(systemd 255.4)で再現しました。パスで許すと「Operation not permitted」のまま、種類で許すと起こし直さずに開けました。
+
+## 変えたもの(commit 3bca63f、agent/10)
+- **`--check` を足しました**: `scripts/install-case-fan-control-ubuntu.sh --check` は読むだけで、sudo は要りません。次を見て、全部よければ 0、ほかは 1 で終わります。
+  - 入っている unit・スクリプト 2 つ・`fan2go.yaml` がチェックアウトと同じか
+  - systemd が読み込んだ unit の DeviceAllow と、読み込み直しが要るか
+  - GPU の温度の最後の読みが failsafe でないか
+- **文書**: `docs/ubuntu-server.md` の「ケースファン」に、両機の記録・原因・dekahamuntu に入れる手順を書きました。`docs/dekahamuntu-setup.md`・`docs/maintenance.md`・`CLAUDE.md` も合わせています。
+- **安全側の動き**: センサーのスクリプト・unit・曲線・チャネルには触っていません。GPU が読めないときは今までどおり全開になります。
+
+試験は macOS と Linux のコンテナ(非 root)の両方で 137 件が通りました。shellcheck の指摘は増えていません(前からある SC1091 の 1 件だけ)。
+
+## 本人の手順(dekahamuntu。develop に入ったあと)
+```bash
+cd ~/.config/nix-config && git pull
+scripts/install-case-fan-control-ubuntu.sh --check   # 「違う: unit」が出て 1 で終わる見込み
+scripts/install-case-fan-control-ubuntu.sh           # sudo。unit を入れ直す(数秒だけ BIOS の制御)
+scripts/install-case-fan-control-ubuntu.sh --check   # 全部「同じ」で 0
+```
+次の再起動のあとに `cat /run/fan2go/case-fan-gpu-temp.status` で `ok … gpus=2` を見てください。
+
+## 確かめていないこと・伝えておくこと
+- dekahamuntu の実機に直した unit を入れての再起動は確かめていません。完了条件 0 の印は、chibihamuntu の実機の記録とコンテナでの再現をもとに付けました。
+- 直した unit でも、起動の直後でノードができる前の 1〜2 回の読みは failsafe になりえます。ノードができれば次の読みから読めます。待ってから起こす直しは、「起動を止めない」という前の決めに合わせて足していません。
+- 実機は ssh で読むだけにしましたが、両機のチェックアウトで `git fetch origin` を流しました。remote の追跡の印が進んだだけで、作業ツリーと develop は変えていません。
+- `--check` は実機ではまだ流し…
