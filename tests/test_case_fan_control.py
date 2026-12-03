@@ -1314,6 +1314,247 @@ class UnitFileTests(unittest.TestCase):
         self.assertEqual(problems, [], r.stderr)
 
 
+# 2026-11-13 に dekahamuntu へ入れた古い unit の形: NVIDIA のデバイスをパスで許し、modprobe@nvidia を待たない
+def old_unit_text():
+    text = UNIT.read_text()
+    old = text.replace("DeviceAllow=char-nvidia rw\nDeviceAllow=char-nvidia-frontend rw\n",
+                       "DeviceAllow=/dev/nvidiactl rw\nDeviceAllow=/dev/nvidia0 rw\nDeviceAllow=/dev/nvidia1 rw\n")
+    old = old.replace("Wants=modprobe@nvidia.service\nAfter=modprobe@nvidia.service\n", "")
+    assert old != text
+    return old
+
+
+# systemctl show fan2go.service の出力（直した unit を読み込んだ形。DeviceAllow は 1 つずつの行）
+SHOW_NEW = """LoadState=loaded
+UnitFileState=enabled
+ActiveState=active
+NeedDaemonReload=no
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=char-nvidia rw
+DeviceAllow=char-nvidia-frontend rw
+DeviceAllow=/dev/urandom r
+DeviceAllow=char-hwmon rw
+"""
+
+SHOW_OLD = SHOW_NEW.replace("DeviceAllow=char-nvidia rw\nDeviceAllow=char-nvidia-frontend rw\n",
+                            "DeviceAllow=/dev/nvidiactl rw\nDeviceAllow=/dev/nvidia0 rw\nDeviceAllow=/dev/nvidia1 rw\n")
+
+# show だけに答える systemctl。出力は FAKE_SHOW_FILE、終了コードは FAKE_SHOW_EXIT
+FAKE_SYSTEMCTL_SHOW = """#!/bin/sh
+if [ "$1" = show ]; then
+  cat "$FAKE_SHOW_FILE"
+  exit "${FAKE_SHOW_EXIT:-0}"
+fi
+echo "fake systemctl: $*" >&2
+exit 1
+"""
+
+
+class CheckTests(unittest.TestCase):
+    """--check: 入っているもの（にせの /etc・/usr/local・/run の木）と、このチェックアウトが入れるものの比べ。何も書かない"""
+
+    def setUp(self):
+        self.fx = Fixture()
+        self.addCleanup(self.fx.close)
+        # スクリプトは realpath した場所を出す（macOS の /var → /private/var）
+        self.root = self.fx.base.resolve() / "root"
+        self.unit = self.root / "etc/systemd/system/fan2go.service"
+        self.gpu_temp = self.root / "usr/local/sbin/case-fan-gpu-temp"
+        self.restore = self.root / "usr/local/sbin/case-fan-restore-bios"
+        self.config = self.root / "etc/fan2go/fan2go.yaml"
+        self.status = self.root / "run/fan2go/case-fan-gpu-temp.status"
+        for path in (self.unit, self.gpu_temp, self.restore, self.config, self.status):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(UNIT, self.unit)
+        shutil.copyfile(GPU_TEMP, self.gpu_temp)
+        shutil.copyfile(RESTORE, self.restore)
+        self.gpu_temp.chmod(0o755)
+        self.restore.chmod(0o755)
+        (self.root / "usr/local/bin").mkdir(parents=True)
+        (self.root / "usr/local/bin/fan2go").write_text("fake\n")
+        r = subprocess.run([BASH, str(INSTALL), "--print-config"], env=self.env(), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.config.write_text(r.stdout)
+        self.status.write_text("2026-12-03T17:45:40+00:00 ok 57000 gpus=2\n")
+        self.show = self.fx.base / "show.txt"
+        self.show.write_text(SHOW_NEW)
+        tools = self.fx.base / "tools"
+        tools.mkdir()
+        (tools / "systemctl").write_text(FAKE_SYSTEMCTL_SHOW)
+        (tools / "systemctl").chmod(0o755)
+        self.path = f"{tools}:{os.environ.get('PATH', '')}"
+
+    def env(self, **env):
+        return {
+            **os.environ,
+            "UBUNTU_HOST": "no-such-host-for-tests",
+            "CASE_FAN_CONTROL": "1",
+            "CASE_FAN_HWMON_ROOT": str(self.fx.hwmon),
+            "CASE_FAN_HWMON": "nct6799",
+            "CASE_FAN_CHANNELS": "2 3",
+            "NVIDIA_EXPECTED_GPUS": "2",
+            **RAD_OFF,
+            **env,
+        }
+
+    def snapshot(self):
+        out = {}
+        for top in (self.root, self.fx.hwmon):
+            for p in sorted(top.rglob("*")):
+                st = p.lstat()
+                out[str(p)] = (st.st_mode, p.read_bytes() if p.is_file() else None)
+        return out
+
+    def check(self, **env):
+        before = self.snapshot()
+        r = subprocess.run([BASH, str(INSTALL), "--check"], env=self.env(
+            PATH=self.path, CASE_FAN_TEST_INSTALL_ROOT=str(self.root), FAKE_SHOW_FILE=str(self.show), **env),
+            capture_output=True, text=True, timeout=60)
+        # 何も書かない
+        self.assertEqual(self.snapshot(), before)
+        return r
+
+    def assert_found(self, r, *lines):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        for line in lines:
+            self.assertIn(line, r.stdout)
+        self.assertNotIn("全部同じです", r.stdout)
+
+    def test_all_same(self):
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for line in ["同じ: unit（", "同じ: GPU の温度のセンサー（", "同じ: BIOS の制御へ戻すスクリプト（",
+                     "同じ: fan2go.yaml（", "同じ: unit のファイルと、systemd が読み込んだ中身（NeedDaemonReload=no）",
+                     "同じ: 読み込まれた DeviceAllow（char-nvidia があり", "同じ: 起動のたびに起こす",
+                     "同じ: fan2go が動いている", "読めている: GPU の温度の最後の読み: 2026-12-03T17:45:40+00:00 ok 57000 gpus=2",
+                     "全部同じです。"]:
+            self.assertIn(line, r.stdout)
+        self.assertNotIn("違う:", r.stdout)
+        self.assertNotIn("読めない:", r.stdout)
+        self.assertNotIn("を流し直す", r.stdout)
+
+    def test_old_unit_like_dekahamuntu(self):
+        # 2026-12-04 の dekahamuntu: ファイルも読み込まれた中身も、パスで許す古い unit。ほかは同じ
+        self.unit.write_text(old_unit_text())
+        self.show.write_text(SHOW_OLD)
+        r = self.check()
+        self.assert_found(
+            r, "違う: unit: ", "差を見る: diff -u ",
+            "違う: 読み込まれた DeviceAllow が NVIDIA のデバイスをパスで許している（/dev/nvidiactl /dev/nvidia0 /dev/nvidia1。",
+            "同じ: GPU の温度のセンサー（", "同じ: BIOS の制御へ戻すスクリプト（", "同じ: fan2go.yaml（",
+            "違う: 2、読めない: 0、全開側: 0", "を流し直す（sudo。")
+
+    def test_sensor_script_differs(self):
+        self.gpu_temp.write_text(GPU_TEMP.read_text() + "# 手で直した\n")
+        r = self.check()
+        self.assert_found(r, "違う: GPU の温度のセンサー: ", "同じ: unit（", "違う: 1、読めない: 0、全開側: 0")
+
+    def test_restore_script_missing(self):
+        self.restore.unlink()
+        r = self.check()
+        self.assert_found(r, f"違う: BIOS の制御へ戻すスクリプト: {self.restore} がない")
+
+    def test_config_differs(self):
+        # 曲線を変えたのに入れ直していない
+        r = self.check(CASE_FAN_GPU_CURVE="40:30 60:45 70:65 78:85 83:100")
+        self.assert_found(r, "違う: fan2go.yaml: ", "--print-config の出力と違う", "差を見る: diff -u ")
+
+    def test_config_missing(self):
+        self.config.unlink()
+        r = self.check()
+        self.assert_found(r, f"違う: fan2go.yaml: {self.config} がない")
+
+    def test_config_that_cannot_be_rendered_is_not_called_same(self):
+        r = self.check(CASE_FAN_CHANNELS="2 7")
+        self.assert_found(r, "読めない: fan2go.yaml: このチェックアウトが書くもの（--print-config）が作れない（", "pwm7",
+                          "読めないものは、同じとは言えません")
+
+    def test_need_daemon_reload(self):
+        self.show.write_text(SHOW_NEW.replace("NeedDaemonReload=no", "NeedDaemonReload=yes"))
+        r = self.check()
+        self.assert_found(r, "違う: unit のファイルが、systemd が読み込んだあとに変わっている（NeedDaemonReload=yes",
+                          "同じ: unit（")
+
+    def test_loaded_unit_allows_nvidia_by_path(self):
+        # ファイルは直してあっても、読み込まれた中身が古い（パスで許す 1 行が残っている）
+        self.show.write_text(SHOW_NEW + "DeviceAllow=/dev/nvidia0 rw\n")
+        r = self.check()
+        self.assert_found(r, "違う: 読み込まれた DeviceAllow が NVIDIA のデバイスをパスで許している（/dev/nvidia0。")
+
+    def test_loaded_unit_without_char_nvidia(self):
+        self.show.write_text(SHOW_NEW.replace("DeviceAllow=char-nvidia rw\n", ""))
+        r = self.check()
+        self.assert_found(r, "違う: 読み込まれた DeviceAllow に char-nvidia がない")
+
+    def test_unit_not_loaded(self):
+        self.show.write_text("LoadState=not-found\nNeedDaemonReload=no\n")
+        r = self.check()
+        self.assert_found(r, "違う: systemd が読み込んでいる unit: fan2go.service が読み込まれていない（LoadState=not-found）")
+
+    def test_disabled_and_inactive(self):
+        self.show.write_text(SHOW_NEW.replace("UnitFileState=enabled", "UnitFileState=disabled")
+                             .replace("ActiveState=active", "ActiveState=failed"))
+        r = self.check()
+        self.assert_found(r, "違う: 起動のたびに起こすようになっていない（UnitFileState=disabled）",
+                          "違う: fan2go が動いていない（ActiveState=failed。")
+
+    def test_systemctl_failure_is_not_called_same(self):
+        self.show.write_text("Failed to connect to bus\n")
+        r = self.check(FAKE_SHOW_EXIT="1")
+        self.assert_found(r, "読めない: systemd が読み込んでいる unit: systemctl show が失敗した（終了コード 1。Failed to connect to bus）",
+                          "違う: 0、読めない: 1、全開側: 0")
+        self.assertNotIn("を流し直す", r.stdout)
+
+    def test_failsafe_status(self):
+        self.status.write_text("2026-12-03T17:43:30+00:00 failsafe 100 nvidia-smi が失敗した: Failed to initialize NVML: Unknown Error\n")
+        r = self.check()
+        self.assert_found(r, "全開側: GPU の温度の最後の読み: 2026-12-03T17:43:30+00:00 failsafe 100 nvidia-smi が失敗した",
+                          "違う: 0、読めない: 0、全開側: 1", "journalctl -u fan2go")
+        self.assertNotIn("を流し直す", r.stdout)
+
+    def test_missing_status(self):
+        self.status.unlink()
+        r = self.check()
+        self.assert_found(r, f"読めない: GPU の温度の最後の読み: {self.status} がない")
+
+    def test_switched_off_with_nothing_installed(self):
+        shutil.rmtree(self.root / "etc")
+        shutil.rmtree(self.root / "usr")
+        r = self.check(CASE_FAN_CONTROL="0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("CASE_FAN_CONTROL=0", r.stdout)
+        self.assertIn("同じ: 何も入っていない", r.stdout)
+
+    def test_switched_off_with_leftovers(self):
+        r = self.check(CASE_FAN_CONTROL="0")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(f"違う: 切ってあるのに残っている: {self.unit}", r.stdout)
+        self.assertIn(f"違う: 切ってあるのに残っている: {self.config}", r.stdout)
+        self.assertIn("--uninstall（sudo。", r.stdout)
+
+    def test_install_root_is_refused_outside_fake_check(self):
+        # 本物の hwmon の木（/sys の下・ないパス）や、--check でないモードでは差し替えを受け付けない
+        cases = [
+            (["--check"], {"CASE_FAN_HWMON_ROOT": "/sys/class/hwmon"}),
+            (["--check"], {"CASE_FAN_HWMON_ROOT": str(self.fx.base / "no-such-dir")}),
+            (["--print-config"], {}),
+        ]
+        for args, env in cases:
+            with self.subTest(args=args, env=env):
+                r = subprocess.run([BASH, str(INSTALL), *args], env=self.env(
+                    PATH=self.path, CASE_FAN_TEST_INSTALL_ROOT=str(self.root), FAKE_SHOW_FILE=str(self.show), **env),
+                    capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("CASE_FAN_TEST_INSTALL_ROOT は", r.stderr)
+                self.assertEqual(r.stdout, "")
+
+    def test_bad_arguments(self):
+        r = subprocess.run([BASH, str(INSTALL), "--check", "extra"], env=self.env(), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--check", r.stderr)
+
+
 class RestoreConfTests(unittest.TestCase):
     """BIOS の pwmN_enable の記録（case-fan-restore.conf）に、ラジエーターのチャネルの行も入る"""
 

@@ -670,12 +670,57 @@ journalctl -u fan2go -b --no-pager | grep -E "restore-bios|analyzed|PWM settings
 入れ直しのあと・再起動のあとに読むだけで確かめること（sudo なし）:
 
 ```bash
+scripts/install-case-fan-control-ubuntu.sh --check                               # 全部「同じ」で終了コード 0（下の「入っているものの確かめ」）
 systemctl show fan2go -p Wants -p After | tr ' ' '\n' | grep modprobe@nvidia    # 2 行（Wants と After）
 systemctl show fan2go -p DeviceAllow                                             # char-nvidia rw があり、/dev/nvidia… がない
 cat /run/fan2go/case-fan-gpu-temp.status                                         # 「<時刻> ok <℃> gpus=1」（dekahamuntu は gpus=2）。時刻が今
 journalctl -b -o short-precise --no-pager | grep -E "modprobe@nvidia|Couldn't stat|Started fan2go"   # modprobe@nvidia が fan2go の前、/dev/nvidia の Couldn't stat がない
 d=$(grep -l '^nct6798$' /sys/class/hwmon/hwmon*/name | xargs dirname); echo "pwm5 enable=$(cat $d/pwm5_enable) pwm=$(cat $d/pwm5)"   # enable=1、pwm は 255 でない（曲線の値）
 ```
+
+2026-12-04（日本時間）の記録（issue 10 のエージェントが両機を ssh で読むだけで見た。sudo なし。時刻は UTC）:
+
+- chibihamuntu: 直した unit（sha256 `140ff639…`、2026-11-30 11:17 に入れたもの）が入っている。起動は 2026-12-03 17:35:03。`journalctl -b` では、17:35:09.94 に `modprobe@nvidia.service` が始まり、17:35:10.16 に終わり、17:35:10.26 に NVRM（nvidia.ko）の読み込み、ノード（`/dev/nvidiactl` ほか）は 17:35:12.468、fan2go の起動は 17:35:12.541。「Couldn't stat device」は出ていない。起こし直しなし（`NRestarts=0`、`ActiveEnterTimestamp` 17:35:12）で `ok 57 gpus=1`。**直した unit は再起動をまたいで効いた**（この起動では、ノードは fan2go の起動の 0.07 秒前にできていた）
+- dekahamuntu: **また起きた。** `/etc/systemd/system/fan2go.service` が古い版のまま（sha256 `6340893c…`、2026-11-13 10:42 に入れたもの。`DeviceAllow=/dev/nvidiactl rw`・`/dev/nvidia0`〜`3` などパスで許す版。`modprobe@nvidia` なし）。起動は 2026-12-03 17:43:20。`journalctl -b` では、17:43:22.768 に NVRM（nvidia.ko 595.99.02）の読み込み、17:43:24.362 に systemd が「Couldn't stat device /dev/nvidiactl: No such file or directory」（`/dev/nvidia0`〜`3`・`/dev/nvidia-uvm`・`/dev/nvidia-uvm-tools`・`/dev/nvidia-caps/*` も）を出して fan2go が起動。`/dev/nvidiactl`・`/dev/nvidia0`・`/dev/nvidia1`・`/dev/nvidia-uvm` ができたのは 17:43:26.07（nvidia-persistenced の起動 17:43:26.10 と同じころ）で、fan2go の起動はノードの 1.7 秒前だった。`case-fan-gpu-temp.status` は「failsafe 100 nvidia-smi が失敗した: Failed to initialize NVML: Unknown Error」で全開。本人が 17:45:27 に `sudo systemctl restart fan2go` して `ok … gpus=2` になった
+- dekahamuntu でまた起きたのは、直した unit を入れていなかったから。実機のチェックアウト（`~/.config/nix-config`、develop の 715a068）には直した unit（sha256 `140ff639…`）があったが、入れるスクリプトを流し直していなかった。`/usr/local/sbin/case-fan-gpu-temp`・`case-fan-restore-bios` はチェックアウトと同じ、`/etc/fan2go/fan2go.yaml` は `--print-config` の出力と同じで、違うのは unit だけ
+- リポジトリでは直っているのに、実機に入っている unit が古いままで、それに気づく手段がなかった。そのために `--check` を足した（下）
+
+直した unit でも、起動の直後、ノードができる前の読みは failsafe になりうる（上の「直し方」。直した unit では fan2go は `modprobe@nvidia` のあとに起動するが、ノードは udev があとで作るので、前後はその起動しだい）。ノードができれば、起こし直さなくても次の読み（1 秒ごと）から読める。古い unit では、起こし直すまで読めない。
+
+この仕組みの確かめ（2026-12-04、issue 10 のエージェントが手元のコンテナで再現した。ubuntu:24.04、systemd 255.4-1ubuntu8.19、cgroup v2。実機は 255.4-1ubuntu8.18。実機では確かめていない。chibihamuntu の 2026-12-03 の起動は、ノードのほうが先だった）:
+
+- やり方: `DeviceAllow=/dev/null rw` に加えて、まだないノード `/dev/latedev` を (a) パス `DeviceAllow=/dev/latedev rw` で許す unit と、(b) 種類 `DeviceAllow=char-mem rw` で許す unit を起こし、そのあとで `mknod /dev/latedev c 1 11`（メジャー 1 = mem。DevicePolicy が閉じていても常に許される `/dev/null`・`/dev/zero` などでない番号）を作って、unit の中から 1 秒ごとに open した
+- 結果: (a) は systemd が「Couldn't stat device /dev/latedev: No such file or directory」を出し、ノードができたあとも open が「Operation not permitted」のまま（dekahamuntu の形）。(b) は起こし直さずに open できた。(a) も、ノードがある状態で起こし直すと open できた（本人の `systemctl restart fan2go` と同じ）
+
+入っているものの確かめ（`--check`。読むだけ。sudo 不要。何も書かない）:
+
+- 比べるもの: `/etc/systemd/system/fan2go.service` ↔ `systemd/fan2go.service`、`/usr/local/sbin/case-fan-gpu-temp` ↔ `scripts/case-fan-gpu-temp.sh`、`/usr/local/sbin/case-fan-restore-bios` ↔ `scripts/case-fan-restore-bios.sh`、`/etc/fan2go/fan2go.yaml` ↔ `--print-config` の出力（いまの env と sysfs から書くもの）。違えば sha256 の頭 8 桁と、差を見る `diff -u` のコマンドを出す
+- systemd が読み込んでいる unit（`systemctl show fan2go`）: `NeedDaemonReload=yes`（ファイルを替えたのに読み込み直していない）、`DeviceAllow` に `/dev/nvidia` で始まるパスがある、`char-nvidia` がない、を「違う」とする。あわせて `UnitFileState=enabled`・`ActiveState=active` も見る。`systemctl show` が失敗したときは「読めない」（同じとは言わない）。`systemctl show fan2go.service -p … -p DeviceAllow` の出力の形（`DeviceAllow=<指定> <rw>` が 1 行ずつ、`LoadState=loaded` など）は、2026-12-04 に両機の実物で見て、`--check` の読み方と合っている
+- GPU の温度の最後の読み（`/run/fan2go/case-fan-gpu-temp.status`）を 1 行出す。failsafe なら「全開側」と出し、0 でない終了にする（入っているものの差ではないが、「いま正しく動いているか」を見る道具なので）
+- 1 行ごとに「同じ」「違う」「読めない」（読みは「読めている」「全開側」）。終了コードは、全部同じなら 0、違う・読めない・全開側が 1 つでもあれば 1。違うものがあれば、最後に次の一手（`scripts/install-case-fan-control-ubuntu.sh` を流し直す。sudo）を出す
+- `CASE_FAN_CONTROL=0` のホストでは、何も入っていなければその旨を出して 0。unit などが残っていれば、それを出して 1（次の一手は `--uninstall`）
+- fan2go の実行ファイルは比べない（版と SHA256 は入れるスクリプトが入れるときに確かめる）
+- いつ流すか: `git pull` のあと、再起動の前。再起動の直後に流して「全開側」と出たら、少し待ってからもう一度（上のとおり、ノードができれば次の読みから読める）
+- 試験は `tests/test_case_fan_control.py` の `CheckTests`（にせの `/etc`・`/usr/local`・`/run` の木と、にせの `systemctl`。macOS でも流れる。Linux（ubuntu:24.04 のコンテナ、systemd 255.4）でも全件通した（2026-12-04））
+
+dekahamuntu に入れる手順（本人が流す。sudo が要る。2026-12-04 の時点で、エージェントは実機に入れていない）:
+
+```bash
+cd ~/.config/nix-config && git pull    # 2026-12-04 の時点で origin/develop より 58 commit 遅れ。--check はこの変更（issue 10）が develop に入ってから使える
+
+# 1. 比べる（sudo 不要）。「違う: unit」「違う: 読み込まれた DeviceAllow が NVIDIA のデバイスをパスで許している」が出て、終了コード 1 の見込み
+scripts/install-case-fan-control-ubuntu.sh --check
+
+# 2. 入れ直す（sudo で自分を起動し直す）。unit を入れ直して daemon-reload し、fan2go を起こし直す。
+#    fan2go.yaml は変わらない（ファンの id も変わらない）ので、初回の解析は走らない。
+#    止めてから起動するまでの数秒は、ケースファンが BIOS の制御
+scripts/install-case-fan-control-ubuntu.sh
+
+# 3. もう一度比べる。全部「同じ」で終了コード 0
+scripts/install-case-fan-control-ubuntu.sh --check
+```
+
+そのあと、次に再起動したときに、上の「入れ直しのあと・再起動のあとに読むだけで確かめること」の手順で `gpus=2` を見る（dekahamuntu には pwm5 がないので、最後の行は `nct6799` の pwm1・3・4・6 に読み替える）。
 
 #### 外し方（止めると BIOS の制御へ戻る）
 
@@ -690,7 +735,7 @@ scripts/install-case-fan-control-ubuntu.sh --uninstall   # 全部外す（unit�
 #### 残っていること
 
 - 実機のチェックアウト（`~/.config/nix-config`）は origin/develop のまま（env は `CASE_FAN_CONTROL=0` の古い版）。この変更が develop に入ったら、実機で `git pull` する。それまで実機のチェックアウトで入れるスクリプトを流すと「切ってあります。何も変えていません」で終わる（外しはしない）。pull のあと、写し `~/nix-config-issue6` は消してよい
-- **再起動のあと、fan2go が GPU の温度を読めず全開になる（2026-11-16 02:51 JST の起動で見た）。unit は直した（上の「[再起動のあと GPU の温度が読めず全開になる](#再起動のあと-gpu-の温度が読めず全開になる2026-11-16-に直した)」）。** 実機に入れて再起動するまで、直ったかは確かめられない: 本人が入れるスクリプトを流し直し（unit が入る）、次に再起動したとき、上の手順で `ok` を見る。dekahamuntu も同じ unit なので、流し直しが要る（fan2go.yaml は変わらない）。全開のときに pwm5・pwm2 の `enable` が 0 と読めた理由は確かめていない
+- **再起動のあと、fan2go が GPU の温度を読めず全開になる（2026-11-16 02:51 JST の起動で見た）。unit は直した（上の「[再起動のあと GPU の温度が読めず全開になる](#再起動のあと-gpu-の温度が読めず全開になる2026-11-16-に直した)」）。** chibihamuntu は、直した unit で 2026-12-03 17:35 UTC の起動をまたいで `ok 57 gpus=1` になったのを確かめた（2026-12-04 の記録）。dekahamuntu は直した unit を入れていなかったので、2026-12-03 17:43 UTC の起動でまた全開になった。残りは、本人が dekahamuntu に入れること（上の「dekahamuntu に入れる手順」）と、そのあとの再起動で `gpus=2` を見ること。全開のときに pwm5・pwm2 の `enable` が 0 と読めた理由は確かめていない
 - `systemctl stop fan2go` で pwm2・pwm5 が BIOS の制御（enable=5）へ戻ること。入れ直しのときに pwm5 が戻ったのはログで見た。pwm2 は、2026-11-16 の戻しの入れ直しで確かめる（上の「戻した（2026-11-16）」）
 - （ラジエーターの組をやめたので、いまは要らない。もう一度試すときに）CPU だけに強い負荷がかかったとき（GPU が冷えているとき）の pwm2。記録は学習と合間だけ。BIOS の曲線をわずかに下回った 3 回（上の「pwm2 と BIOS の曲線」）を受けて、主の CPU の曲線の寄せを広げるかは本人が決める
 - ケースの付属ファン 6 つが全部 pwm5 につながっているか

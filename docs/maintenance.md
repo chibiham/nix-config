@@ -35,6 +35,8 @@ nix eval --raw '.#homeConfigurations."chibiham@dekahamuntu".activationPackage.dr
 
 Ubuntu機でカーネルを含む `apt full-upgrade` をするときは、再起動の前に `scripts/check-nvidia-kernel-modules-ubuntu.sh`（[ubuntu-server.md の「カーネル更新の前に」](ubuntu-server.md#カーネル更新の前に)）。
 
+`CASE_FAN_CONTROL=1` のUbuntu機（chibihamuntu・dekahamuntu）では、`git pull` のあと・再起動の前に `scripts/install-case-fan-control-ubuntu.sh --check`（読むだけ。sudo 不要）。「違う」と出たら入れるスクリプトを流し直す（[ubuntu-server.md の「再起動のあと GPU の温度が読めず全開になる」](ubuntu-server.md#再起動のあと-gpu-の温度が読めず全開になる2026-11-16-に直した)）。
+
 壊れたら、原因のinputだけ戻して他を上げる（`git checkout flake.lock` → `nix flake update <input>...`）。
 
 ## 3. 脆弱性確認（vulnix）

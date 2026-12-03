@@ -7,6 +7,7 @@
 #   install-case-fan-control-ubuntu.sh --identify <チャネル>   # そのチャネルを 10 秒だけ全開にして RPM を見せ、元に戻す（sudo。どのファンがどれかを見分ける。CASE_FAN_HWMON が空なら、pwm のある Super I/O が 1 つのときそれを使う）
 #   install-case-fan-control-ubuntu.sh --identify <チャネル> --stop [--allow-pump]   # 全開の代わりに 10 秒だけ止める（pwm=0）。BIOS の曲線が全点 255・BIOS が全開（enable=0）のチャネル（ポンプなど）は --allow-pump がないと断る
 #   install-case-fan-control-ubuntu.sh --print-config          # 書く予定の /etc/fan2go/fan2go.yaml を出すだけ（sudo 不要）
+#   install-case-fan-control-ubuntu.sh --check                 # 読むだけ（sudo 不要）。入っている unit・スクリプト・fan2go.yaml がこのチェックアウトと同じか、systemd が読み込んだ unit と GPU の温度の最後の読みを確かめる（全部よければ 0、ほかは 1）
 #   install-case-fan-control-ubuntu.sh                         # 入れる・入れ直す（sudo）
 #   install-case-fan-control-ubuntu.sh --uninstall             # 外して BIOS の制御へ戻す（sudo）
 #
@@ -45,7 +46,7 @@ SCRIPT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 usage() {
-  sed -n '2,11p' "$(realpath "${BASH_SOURCE[0]}")" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,12p' "$(realpath "${BASH_SOURCE[0]}")" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -78,6 +79,7 @@ case "${1:-}" in
     esac
     ;;
   --print-config) mode=print-config; [[ $# -eq 1 ]] || usage ;;
+  --check) mode=check; [[ $# -eq 1 ]] || usage ;;
   --uninstall) mode=uninstall; [[ $# -eq 1 ]] || usage ;;
   # 試験だけ: 設定を書いて検査する所を、CASE_FAN_TEST_CONFIG_DIR と CASE_FAN_TEST_FAN2GO で動かす（sudo 不要）
   --test-write-config)
@@ -116,6 +118,30 @@ elif [[ -n "${CASE_FAN_TEST_CONFIG_DIR:-}" && "$mode" != test-write-* ]]; then
   echo "CASE_FAN_TEST_CONFIG_DIR は、にせの hwmon の木（CASE_FAN_HWMON_ROOT が /sys の外）の試験のときだけ使えます" >&2
   exit 1
 fi
+# 試験だけ: --check が読む「入っているもの」（/etc・/usr/local・/run の下）を、CASE_FAN_TEST_INSTALL_ROOT の下に差し替える。
+# --check で、にせの hwmon の木のときだけ受け付ける（本物の木・ほかのモードでは差し替えない）
+install_root=""
+if [[ -n "${CASE_FAN_TEST_INSTALL_ROOT:-}" ]]; then
+  if [[ "$mode" != check ]] || ! "$fake_hwmon_root"; then
+    echo "CASE_FAN_TEST_INSTALL_ROOT は、--check の、にせの hwmon の木（CASE_FAN_HWMON_ROOT が /sys の外）の試験のときだけ使えます" >&2
+    exit 1
+  fi
+  install_root="$(realpath -e -- "$CASE_FAN_TEST_INSTALL_ROOT" 2>/dev/null || true)"
+  if [[ -z "$install_root" || "$install_root" == / ]]; then
+    echo "CASE_FAN_TEST_INSTALL_ROOT が使えません（ないパスか /）: $CASE_FAN_TEST_INSTALL_ROOT" >&2
+    exit 1
+  fi
+  FAN2GO_BIN=$install_root$FAN2GO_BIN
+  GPU_TEMP_BIN=$install_root$GPU_TEMP_BIN
+  RESTORE_BIN=$install_root$RESTORE_BIN
+  CONFIG_DIR=$install_root$CONFIG_DIR
+  CONFIG_FILE=$install_root$CONFIG_FILE
+  RESTORE_CONF=$install_root$RESTORE_CONF
+  UNIT_FILE=$install_root$UNIT_FILE
+  MODULES_LOAD_FILE=$install_root$MODULES_LOAD_FILE
+  GRUB_DROPIN=$install_root$GRUB_DROPIN
+  STATUS_FILE=$install_root$STATUS_FILE
+fi
 
 needs_root=false
 case "$mode" in
@@ -123,8 +149,9 @@ case "$mode" in
   identify) if ! "$fake_hwmon_root"; then needs_root=true; fi ;;
   probe) if "$load_module"; then needs_root=true; fi ;;
 esac
-# --print-config は試験のため Linux でなくても動く
-if [[ "$mode" != print-config && "$mode" != test-write-config && "$mode" != test-write-restore-conf && "$(uname -s)" != Linux ]]; then
+# --print-config は試験のため Linux でなくても動く。--check も、試験の差し替え（CASE_FAN_TEST_INSTALL_ROOT）があるときだけ動く
+if [[ "$mode" != print-config && "$mode" != test-write-config && "$mode" != test-write-restore-conf && "$(uname -s)" != Linux ]] &&
+  ! [[ "$mode" == check && -n "$install_root" ]]; then
   echo "このスクリプトはLinux専用です" >&2
   exit 1
 fi
@@ -953,6 +980,191 @@ probe_rad_bios() {
   done <<<"$out"
 }
 
+# --- 読むだけ: 入っているものと、このチェックアウトが入れるものの比べ（--check） ----------
+# リポジトリの unit を直しても、このスクリプトを流し直さなければ実機は古いままで、それに気づく手段がなかった
+# （2026-12-03 の dekahamuntu の再起動。docs/ubuntu-server.md の「再起動のあと GPU の温度が読めず全開になる」）。
+# 何も書かない。sudo も要らない（比べるファイルは 0644・0755、systemctl show は一般のユーザーで読める）
+
+check_n_diff=0
+check_n_unknown=0
+check_n_failsafe=0
+check_same()    { ok "同じ: $1"; }
+check_differ()  { ng "違う: $1"; check_n_diff=$((check_n_diff + 1)); }
+check_unknown() { warn "読めない: $1"; check_n_unknown=$((check_n_unknown + 1)); }
+
+# SHA-256（16 進）。引数のファイル、なければ標準入力。sha256sum がなければ（macOS の試験）shasum
+sha256_hex() {
+  if command -v sha256sum >/dev/null; then
+    sha256sum "$@" | awk '{ print $1 }'
+  else
+    shasum -a 256 "$@" | awk '{ print $1 }'
+  fi
+}
+
+# 入っているファイル $2 と、このチェックアウトのファイル $3 を比べる。$1 は名前
+check_file() {
+  local label="$1" installed="$2" want="$3"
+  if [[ ! -e "$installed" ]]; then
+    check_differ "$label: $installed がない"
+  elif [[ ! -r "$installed" ]]; then
+    check_unknown "$label: $installed を読めない"
+  elif [[ ! -r "$want" ]]; then
+    check_unknown "$label: このチェックアウトの $want を読めない"
+  elif cmp -s -- "$installed" "$want"; then
+    check_same "$label（$installed）"
+  else
+    check_differ "$label: $installed が、このチェックアウトの ${want#"$REPO_DIR"/} と違う（入っているもの $(sha256_hex "$installed" | cut -c1-8)…、このチェックアウト $(sha256_hex "$want" | cut -c1-8)…）"
+    echo "    差を見る: diff -u $installed $want"
+  fi
+}
+
+# /etc/fan2go/fan2go.yaml と、--print-config の出力（いまのホストの設定・sysfs から書くもの）を比べる
+check_config() {
+  local self expected err
+  self="$(realpath "${BASH_SOURCE[0]}")"
+  # 別の bash で --print-config を流す（設定の誤りで止まっても、この先の比べは続ける）。
+  # 末尾の改行も比べるので、出力の後ろに . を足してから外す
+  if ! expected="$(CASE_FAN_TEST_INSTALL_ROOT='' "$BASH" "$self" --print-config 2>/dev/null && printf .)"; then
+    err="$(CASE_FAN_TEST_INSTALL_ROOT='' "$BASH" "$self" --print-config 2>&1 >/dev/null | tail -n 1 || true)"
+    check_unknown "fan2go.yaml: このチェックアウトが書くもの（--print-config）が作れない（${err:-理由不明}）"
+    return
+  fi
+  expected=${expected%.}
+  if [[ ! -e "$CONFIG_FILE" ]]; then
+    check_differ "fan2go.yaml: $CONFIG_FILE がない"
+  elif [[ ! -r "$CONFIG_FILE" ]]; then
+    check_unknown "fan2go.yaml: $CONFIG_FILE を読めない"
+  elif cmp -s -- "$CONFIG_FILE" <(printf '%s' "$expected"); then
+    check_same "fan2go.yaml（$CONFIG_FILE ↔ --print-config）"
+  else
+    check_differ "fan2go.yaml: $CONFIG_FILE が、このチェックアウトの --print-config の出力と違う（入っているもの $(sha256_hex "$CONFIG_FILE" | cut -c1-8)…、--print-config $(printf '%s' "$expected" | sha256_hex | cut -c1-8)…）"
+    echo "    差を見る: diff -u $CONFIG_FILE <($0 --print-config)"
+  fi
+}
+
+# systemd が読み込んでいる fan2go.service。ファイルを入れ直しても daemon-reload しなければ前の中身のままなので、別に見る
+check_loaded_unit() {
+  local out rc=0 line key value load="" reload="" active="" enabled="" spec has_group=false nvpaths=()
+  if ! command -v systemctl >/dev/null; then
+    check_unknown "systemd が読み込んでいる unit: systemctl がない"
+    return
+  fi
+  out="$(systemctl show fan2go.service -p LoadState -p UnitFileState -p ActiveState -p NeedDaemonReload -p DeviceAllow 2>&1)" || rc=$?
+  if ((rc != 0)); then
+    check_unknown "systemd が読み込んでいる unit: systemctl show が失敗した（終了コード $rc。$(head -n 1 <<<"$out")）"
+    return
+  fi
+  while IFS= read -r line; do
+    [[ "$line" == *=* ]] || continue
+    key=${line%%=*} value=${line#*=}
+    case "$key" in
+      LoadState) load=$value ;;
+      NeedDaemonReload) reload=$value ;;
+      ActiveState) active=$value ;;
+      UnitFileState) enabled=$value ;;
+      DeviceAllow)
+        spec=${value%% *}
+        [[ "$spec" != char-nvidia ]] || has_group=true
+        [[ "$spec" != /dev/nvidia* ]] || nvpaths+=("$spec")
+        ;;
+    esac
+  done <<<"$out"
+  case "$load" in
+    loaded) ;;
+    "") check_unknown "systemd が読み込んでいる unit: systemctl show の出力に LoadState がない"; return ;;
+    *) check_differ "systemd が読み込んでいる unit: fan2go.service が読み込まれていない（LoadState=$load）"; return ;;
+  esac
+  case "$reload" in
+    no) check_same "unit のファイルと、systemd が読み込んだ中身（NeedDaemonReload=no）" ;;
+    yes) check_differ "unit のファイルが、systemd が読み込んだあとに変わっている（NeedDaemonReload=yes。いま効いているのは前の中身）" ;;
+    *) check_unknown "unit のファイルと、systemd が読み込んだ中身: NeedDaemonReload が読めない（${reload:-空}）" ;;
+  esac
+  # 直した unit は NVIDIA のデバイスを種類（char-nvidia）で許す。パス（/dev/nvidia0 など）で許す古い unit は、
+  # 起動の時点でノードがまだないと許す一覧に入らず、再起動のあと GPU の温度が読めないまま全開になる
+  if [[ ${#nvpaths[@]} -gt 0 ]]; then
+    check_differ "読み込まれた DeviceAllow が NVIDIA のデバイスをパスで許している（${nvpaths[*]}。古い unit。再起動のあと GPU の温度が読めず全開になりうる）"
+  elif ! "$has_group"; then
+    check_differ "読み込まれた DeviceAllow に char-nvidia がない"
+  else
+    check_same "読み込まれた DeviceAllow（char-nvidia があり、/dev/nvidia* のパスはない）"
+  fi
+  case "$enabled" in
+    enabled) check_same "起動のたびに起こす（UnitFileState=enabled）" ;;
+    "") check_unknown "起動のたびに起こすか: UnitFileState が読めない" ;;
+    *) check_differ "起動のたびに起こすようになっていない（UnitFileState=$enabled）" ;;
+  esac
+  if [[ "$active" == active ]]; then
+    check_same "fan2go が動いている（ActiveState=active）"
+  else
+    check_differ "fan2go が動いていない（ActiveState=${active:-空}。止まっていれば BIOS の制御）"
+  fi
+}
+
+# GPU の温度の最後の読み（case-fan-gpu-temp が書く）。failsafe も 0 でない終了にする: 入っているものの差ではないが、
+# --check は「いま正しく動いているか」を見る道具で、全開のままなのに 0 で終わると、見落とす
+check_status() {
+  local line
+  if [[ ! -e "$STATUS_FILE" ]]; then
+    check_unknown "GPU の温度の最後の読み: $STATUS_FILE がない（fan2go が動いていない・まだ読んでいない）"
+  elif ! line="$(head -n 1 -- "$STATUS_FILE" 2>/dev/null)" || [[ -z "$line" ]]; then
+    check_unknown "GPU の温度の最後の読み: $STATUS_FILE を読めない"
+  elif [[ " $line " == *" failsafe "* ]]; then
+    ng "全開側: GPU の温度の最後の読み: $line"
+    check_n_failsafe=$((check_n_failsafe + 1))
+  else
+    ok "読めている: GPU の温度の最後の読み: $line"
+  fi
+}
+
+do_check() {
+  local rev
+  rev="$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || true)"
+  echo "== ケースファンの制御: 入っているものと、このチェックアウト（$REPO_DIR${rev:+ の $rev}）が入れるものの比べ（読むだけ）"
+  if [[ "$CASE_FAN_CONTROL" != 1 ]]; then
+    echo "ケースファンの制御は切ってあります（hosts/ubuntu/$UBUNTU_HOST.env の CASE_FAN_CONTROL=$CASE_FAN_CONTROL）"
+    local f left=()
+    for f in "$UNIT_FILE" "$FAN2GO_BIN" "$GPU_TEMP_BIN" "$RESTORE_BIN" "$CONFIG_FILE" "$RESTORE_CONF" "$MODULES_LOAD_FILE" "$GRUB_DROPIN"; do
+      if [[ -e "$f" || -L "$f" ]]; then
+        left+=("$f")
+      fi
+    done
+    if [[ ${#left[@]} -eq 0 ]]; then
+      ok "同じ: 何も入っていない"
+      exit 0
+    fi
+    for f in "${left[@]}"; do
+      ng "違う: 切ってあるのに残っている: $f"
+    done
+    echo
+    echo "次: $0 --uninstall（sudo。外して BIOS の制御へ戻す）。使うなら CASE_FAN_CONTROL=1 にして $0"
+    exit 1
+  fi
+
+  check_file "unit" "$UNIT_FILE" "$REPO_DIR/systemd/fan2go.service"
+  check_file "GPU の温度のセンサー" "$GPU_TEMP_BIN" "$SCRIPT_DIR/case-fan-gpu-temp.sh"
+  check_file "BIOS の制御へ戻すスクリプト" "$RESTORE_BIN" "$SCRIPT_DIR/case-fan-restore-bios.sh"
+  check_config
+  check_loaded_unit
+  check_status
+
+  echo
+  if ((check_n_diff + check_n_unknown + check_n_failsafe == 0)); then
+    echo "全部同じです。"
+    exit 0
+  fi
+  echo "違う: $check_n_diff、読めない: $check_n_unknown、全開側: $check_n_failsafe"
+  if ((check_n_diff > 0)); then
+    echo "次: $0 を流し直す（sudo。unit・スクリプト・fan2go.yaml を入れ直し、daemon-reload して fan2go を起こし直す）。そのあと --check をもう一度"
+  fi
+  if ((check_n_unknown > 0)); then
+    echo "読めないものは、同じとは言えません。上の理由を見る"
+  fi
+  if ((check_n_failsafe > 0)); then
+    echo "全開側: GPU の温度が読めていません。起動の直後なら少し待ってから --check をもう一度。続くなら journalctl -u fan2go と上の読みの理由を見る"
+  fi
+  exit 1
+}
+
 # --- 変更する ---------------------------------------------------------------
 
 # --identify が変えた pwm を元へ戻す（EXIT の trap から呼ぶ）。途中で失敗しても、pwm と enable の両方を書きに行く。
@@ -1259,6 +1471,7 @@ do_uninstall() {
 case "$mode" in
   probe) probe ;;
   print-config) check_settings; render_config ;;
+  check) do_check ;;
   test-write-config) check_settings; write_config ;;
   test-write-restore-conf) check_settings; write_restore_conf ;;
   identify) identify ;;
