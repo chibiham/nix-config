@@ -4,7 +4,7 @@ created: 2026-12-04
 assignee: agent
 related: ["#6"]
 goal:
-  - text: 起動のたびに、fan2go が GPU の温度を読めて動き出す(`/run/fan2go/case-fan-gpu-temp.status` が failsafe にならない)。いまは起動の早いうちに fan2go が起き、NVML が「Failed to initialize NVML: Unknown Error」で失敗し続けてケースファンが全開になり、本人が `sudo systemctl restart fan2go` で直している。直し方は実装で決める(例: `/dev/nvidia-uvm` などができるまで待ってから起こす・nvidia のモジュールを読んでから起こす・DeviceAllow をパスでなく `char-nvidia-uvm` のような機器の種類で書く)。dekahamuntu と chibihamuntu の両方に効く
+  - text: 起動のたびに、fan2go が GPU の温度を読めて動き出す(`/run/fan2go/case-fan-gpu-temp.status` が failsafe にならない)。いまは起動の早いうちに fan2go が起き、NVML が「Failed to initialize NVML(Unknown Error)」で失敗し続けてケースファンが全開になり、本人が `sudo systemctl restart fan2go` で直している。直し方は実装で決める(たとえば `/dev/nvidia-uvm` などができるまで待ってから起こす・nvidia のモジュールを読んでから起こす・DeviceAllow をパスでなく `char-nvidia-uvm` のような機器の種類で書く)。dekahamuntu と chibihamuntu の両方に効く
     done: false
   - text: GPU がほんとうに読めないとき(ドライバが無い・GPU が落ちた)は、いまと同じく全開(failsafe)になる。安全側の動きは弱めない
     done: false
