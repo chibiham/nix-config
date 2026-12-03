@@ -34,3 +34,7 @@ updated: 2026-12-04
 ## 進め方
 
 (エージェントが書く)
+
+## 作業ログ
+
+- 2026-12-04 02:47 [agent] 実機を読むだけで見た(sudo なし)。dekahamuntu: 入っている unit は古い版(sha256 6340893c…、DeviceAllow がパス)。2026-12-03 17:43:24.362 UTC に systemd が「Couldn't stat device /dev/nvidiactl」ほかを出して fan2go が起き、ノードは 17:43:26.07 にできた。17:45:27 に本人が restart して ok。チェックアウト(715a068)には直した unit(140ff639…、76e8a9d)があるが、入れるスクリプトを流し直していない。chibihamuntu: 直した unit(140ff639…、char-nvidia と modprobe@nvidia)が入っていて、17:35 UTC の起動で modprobe@nvidia 17:35:10 → fan2go 17:35:12.54、起こし直しなしで ok 57 gpus=1
