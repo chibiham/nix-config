@@ -10,7 +10,7 @@ goal:
   - text: GPU がほんとうに読めないとき(ドライバが無い・GPU が落ちた)は、いまと同じく全開(failsafe)になる。安全側の動きは弱めない
     done: true
   - text: 原因と直し方・実機への入れ方(sudo の要る手順は本人の手順として)が docs/ubuntu-server.md の「ケースファン」に書いてあり、テスト(tests/)と shellcheck が通り、origin の develop に入っている。エージェントは実機に入れない
-    done: false
+    done: true
 ---
 # 起動のたびに fan2go が NVML を読めずにケースファンが全開になるのを直す
 
@@ -41,3 +41,4 @@ goal:
 - 2026-12-04 02:51 [agent] 仕組みを手元のコンテナ(ubuntu:24.04、systemd 255.4-1ubuntu8.19、cgroup v2。実機と同じ 255.4 系)で再現した。unit を起こしたあとに mknod でノード(c 1 11)を作ると、DeviceAllow をパスで書いた unit は「Couldn't stat device」のあと open が Operation not permitted のまま(dekahamuntu の形)、種類(char-mem)で書いた unit は起こし直さずに open できた。パスの unit も起こし直すと open できた(本人の restart と同じ)。コンテナとイメージは消した。なお実機では読むだけのつもりで `git fetch origin` を両機のチェックアウトで流した(remote の追跡の印だけが進む。作業ツリー・develop は変えていない)
 - 2026-12-04 03:01 [agent] 完了条件 0 を済みにした: 直しは systemd/fan2go.service(DeviceAllow=char-nvidia、Wants/After=modprobe@nvidia。76e8a9d で develop に既にある。両機で同じ unit)。確かめ: (1) chibihamuntu の実機(直した unit が入っている)を ssh で読むだけで見て、2026-12-03 17:35 UTC の起動で modprobe@nvidia 17:35:10 → fan2go 17:35:12.54、NRestarts=0 のまま status が ok 57 gpus=1、Couldn't stat なし。(2) ノードがあとからできる場合(dekahamuntu の順)は、手元のコンテナ(systemd 255.4-1ubuntu8.19)で再現: パスで許すと Operation not permitted のまま、種類で許すと起こし直さず open できた。(3) dekahamuntu でまた起きた原因は、実機の unit が 2026-11-13 の古い版(sha256 6340893c…)のままだったこと(journal の Couldn't stat device /dev/nvidiactl 17:43:24.362、ノード 17:43:26.07)。それに気づけるよう --check を足した(commit 3bca63f)。確かめていないこと: dekahamuntu の実機に直した unit を入れての再起動(本人の手順。docs/ubuntu-server.md の「dekahamuntu に入れる手順」)
 - 2026-12-04 03:01 [agent] 完了条件 1 を済みにした: scripts/case-fan-gpu-temp.sh・scripts/case-fan-restore-bios.sh・systemd/fan2go.service は変えていない(git show --stat 3bca63f に無い)。待ちの ExecStartPre・強い依存・Condition は足していない。tests/test_case_fan_control.py の GpuTempTests(nvidia-smi の失敗・時間切れ・枚数の不足で failsafe の 100℃)と UnitFileTests(test_waiting_for_nvidia_cannot_stop_the_start、systemd-analyze verify)が、Linux のコンテナ(ubuntu:24.04、非 root)で通った: 137 件 OK、skip 1(本物の fan2go)
+- 2026-12-04 03:01 [agent] 完了条件 2 を済みにした: docs/ubuntu-server.md の「ケースファン」の「再起動のあと GPU の温度が読めず全開になる」に、2026-12-04 の両機の記録・原因・仕組みの再現・--check・dekahamuntu に入れる手順(本人が流す。sudo)を書いた。docs/dekahamuntu-setup.md・docs/maintenance.md・CLAUDE.md も合わせた。試験: macOS(nix の bash 5.3)で tests/test_*.py 全部 OK(case_fan 137 件・skip 35)、Linux のコンテナ(ubuntu:24.04、非 root)で case_fan 137 件 OK・skip 1。shellcheck: nix の shellcheck で install-case-fan-control-ubuntu.sh は develop と同じ 1 件(前からの SC1091 info)、コンテナの shellcheck 0.9.0 の -x -P SCRIPTDIR で 0 件。commit 3bca63f(agent/10、署名つき)。origin の develop へ入れるのは、worktree の決まりどおり subako(TASK_DONE のあと)。エージェントは実機に入れていない
