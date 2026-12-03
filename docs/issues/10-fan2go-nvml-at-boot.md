@@ -47,6 +47,7 @@ goal:
 - 2026-12-04 03:03 [agent] レビュー検証: macOS・Nix bash 5.3で test_case_fan_control.py は137件実行、失敗0・skip35。shellcheck 0.11.0 -x -P SCRIPTDIR は指摘0。にせのhwmon・導入先・systemctlで実際に --check を実行し、古いunit=終了1、現行unit=終了0、failsafe=終了1と案内文を確認。全3ケースで導入先とhwmonの内容・モード不変。sudo・実機接続・反映・再起動なし。
 - 2026-12-04 03:03 [agent] 実装レビュー結論: develop..agent/10（efba273）は差し戻す不具合0件、残してよい指摘0件で REVIEW_OK。既存の起動順・DeviceAllow修正を変更せず、未反映の検出と本人向けの反映手順を追加している。dekahamuntuで修正版を反映した後の再起動確認は今回未実施で、文書どおり本人が行う。コード変更・コミットなし。
 - 2026-12-04 03:03 [agent] 実装レビュー(gpt-6.1-sol)が終わった: 差し戻す不具合 0 件、残してよい指摘 0 件。
+- 2026-12-04 03:03 [agent] develop に入れた(1 件、338dd02)。origin/develop へ push した。worktree を片付けた
 
 ## エージェントの結果(2026-12-04 03:03)
 
