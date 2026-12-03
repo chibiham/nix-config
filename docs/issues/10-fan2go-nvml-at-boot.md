@@ -10,6 +10,7 @@ goal:
     done: false
   - text: 原因と直し方・実機への入れ方(sudo の要る手順は本人の手順として)が docs/ubuntu-server.md の「ケースファン」に書いてあり、テスト(tests/)と shellcheck が通り、origin の develop に入っている。エージェントは実機に入れない
     done: false
+updated: 2026-12-04
 ---
 # 起動のたびに fan2go が NVML を読めずにケースファンが全開になるのを直す
 
