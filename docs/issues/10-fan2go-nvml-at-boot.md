@@ -3,14 +3,14 @@ status: doing
 created: 2026-12-04
 assignee: agent
 related: ["#6"]
+updated: 2026-12-04
 goal:
   - text: 起動のたびに、fan2go が GPU の温度を読めて動き出す(`/run/fan2go/case-fan-gpu-temp.status` が failsafe にならない)。いまは起動の早いうちに fan2go が起き、NVML が「Failed to initialize NVML(Unknown Error)」で失敗し続けてケースファンが全開になり、本人が `sudo systemctl restart fan2go` で直している。直し方は実装で決める(たとえば `/dev/nvidia-uvm` などができるまで待ってから起こす・nvidia のモジュールを読んでから起こす・DeviceAllow をパスでなく `char-nvidia-uvm` のような機器の種類で書く)。dekahamuntu と chibihamuntu の両方に効く
-    done: false
+    done: true
   - text: GPU がほんとうに読めないとき(ドライバが無い・GPU が落ちた)は、いまと同じく全開(failsafe)になる。安全側の動きは弱めない
     done: false
   - text: 原因と直し方・実機への入れ方(sudo の要る手順は本人の手順として)が docs/ubuntu-server.md の「ケースファン」に書いてあり、テスト(tests/)と shellcheck が通り、origin の develop に入っている。エージェントは実機に入れない
     done: false
-updated: 2026-12-04
 ---
 # 起動のたびに fan2go が NVML を読めずにケースファンが全開になるのを直す
 
@@ -39,3 +39,4 @@ updated: 2026-12-04
 
 - 2026-12-04 02:47 [agent] 実機を読むだけで見た(sudo なし)。dekahamuntu: 入っている unit は古い版(sha256 6340893c…、DeviceAllow がパス)。2026-12-03 17:43:24.362 UTC に systemd が「Couldn't stat device /dev/nvidiactl」ほかを出して fan2go が起き、ノードは 17:43:26.07 にできた。17:45:27 に本人が restart して ok。チェックアウト(715a068)には直した unit(140ff639…、76e8a9d)があるが、入れるスクリプトを流し直していない。chibihamuntu: 直した unit(140ff639…、char-nvidia と modprobe@nvidia)が入っていて、17:35 UTC の起動で modprobe@nvidia 17:35:10 → fan2go 17:35:12.54、起こし直しなしで ok 57 gpus=1
 - 2026-12-04 02:51 [agent] 仕組みを手元のコンテナ(ubuntu:24.04、systemd 255.4-1ubuntu8.19、cgroup v2。実機と同じ 255.4 系)で再現した。unit を起こしたあとに mknod でノード(c 1 11)を作ると、DeviceAllow をパスで書いた unit は「Couldn't stat device」のあと open が Operation not permitted のまま(dekahamuntu の形)、種類(char-mem)で書いた unit は起こし直さずに open できた。パスの unit も起こし直すと open できた(本人の restart と同じ)。コンテナとイメージは消した。なお実機では読むだけのつもりで `git fetch origin` を両機のチェックアウトで流した(remote の追跡の印だけが進む。作業ツリー・develop は変えていない)
+- 2026-12-04 03:01 [agent] 完了条件 0 を済みにした: 直しは systemd/fan2go.service(DeviceAllow=char-nvidia、Wants/After=modprobe@nvidia。76e8a9d で develop に既にある。両機で同じ unit)。確かめ: (1) chibihamuntu の実機(直した unit が入っている)を ssh で読むだけで見て、2026-12-03 17:35 UTC の起動で modprobe@nvidia 17:35:10 → fan2go 17:35:12.54、NRestarts=0 のまま status が ok 57 gpus=1、Couldn't stat なし。(2) ノードがあとからできる場合(dekahamuntu の順)は、手元のコンテナ(systemd 255.4-1ubuntu8.19)で再現: パスで許すと Operation not permitted のまま、種類で許すと起こし直さず open できた。(3) dekahamuntu でまた起きた原因は、実機の unit が 2026-11-13 の古い版(sha256 6340893c…)のままだったこと(journal の Couldn't stat device /dev/nvidiactl 17:43:24.362、ノード 17:43:26.07)。それに気づけるよう --check を足した(commit 3bca63f)。確かめていないこと: dekahamuntu の実機に直した unit を入れての再起動(本人の手順。docs/ubuntu-server.md の「dekahamuntu に入れる手順」)
