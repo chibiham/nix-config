@@ -49,6 +49,7 @@
 | Qwen3.8-27B UD-Q4_K_XL / Uncensored Q4_K_M / Heretic-v2 UD-Q4_K_XL | 各 16〜17GB | 同上 | ファイル |
 | Qwen3.8-Flash-Next UD-Q3_K_XL（MoE 125B-A6B） | 86GB（3 分割） | 約 22GB（48 層中 38 層のエキスパートを RAM）。prompt 約 480 tok/s、生成 約 21 tok/s。2026-11-13 の計り方では、温まったあとの長い問いで入力 約 409、生成 約 22.7 tok/s。XMP（3,200 MT/s）を入れたあと（2026-11-14）は、0.5.0 で入力 約 467・生成 約 25.1、0.6.0 で入力 約 426・生成 約 25.3 tok/s | 実測（スクリプトのコメント。2026-11-13・14 は下の「実測」） |
 | Qwen3.8-Flash-Next-Uncensored i1-IQ3_M | 84GB | 22.6GB（35 層を RAM）。生成 約 22 tok/s | 実測（同） |
+| Qwen4-35B-A3B UD-Q6_K_XL（MoE 35B-A3B。issue 11、2026-12-05 に足した） | 53.1GB（本体 30.45GB + n-gram の表 21.76GB + mmproj 0.90GB） | 19.7〜20.2GiB + 計算用・CUDA の初期化（40 層中 16 層の専門家と n-gram の表を RAM、128K ctx・Q8 KV 1700MiB、MTP 切。専門家 1 層 630MiB で、詰めると n-cpu-moe 14〜15 の見込み）。RAM は mmap で約 30.1GiB。速さは計っていない | **見積もり**（大きさは GGUF のヘッダーと Mac で重みなしで読み込ませたログから。[ubuntu-server.md の「Qwen4-35B-A3B」](ubuntu-server.md#qwen4-35b-a3bchibihamuntuissue-11)）。実測はまだ（実機に入れていない） |
 
 Flash-Next（UD-Q3_K_XL）は RAM 64GB に収まる（2026-11-13 の実測）。温まったあとの llama-server の RSS は 45.7GB（うち mmap 43.0GB）で、問いのあいだのディスクの読みは止まる。ディスクを読むのは読み込みと最初の 2 回（合わせて 58.4GB）だけ。ComfyUI のノードから LLM を使うのは 27B だけ。
 
@@ -71,7 +72,7 @@ Flash-Next（UD-Q3_K_XL）は RAM 64GB に収まる（2026-11-13 の実測）。
 
 | マシン | 動かすもの | 理由 |
 |---|---|---|
-| chibihamuntu | Qwen3.8-27B（dense、4 種）、LoRA 学習（anima・sdxl の自動の学習、`lora-train`）、Applio、MiniMax H3（動画） | dense は帯域の広い 1 枚 24GB が速い。学習は VRAM に余裕がいる。MiniMax H3 は 16GB には全く載らない |
+| chibihamuntu | Qwen3.8-27B（dense、4 種）、Qwen4-35B-A3B（MoE。本人の決めで dekahamuntu でなくここに置く。issue 11、2026-12-05）、LoRA 学習（anima・sdxl の自動の学習、`lora-train`）、Applio、MiniMax H3（動画） | dense は帯域の広い 1 枚 24GB が速い。学習は VRAM に余裕がいる。MiniMax H3 は 16GB には全く載らない |
 | dekahamuntu GPU 0 | ComfyUI（`comfyui.service`、8188。SDXL・Anima・Qwen-Image・MOSS・Krea2・ACE-Step、MiniMax H3 Image の本体）、art-studio | 画像生成を学習と分けられる（chibihamuntu の学習中も絵を作れる）。FP8・NVFP4 をハードウェアで扱える |
 | dekahamuntu GPU 1 | Qwen3.8-Flash-Next（MoE、Router）。MiniMax H3 Image のテキストエンコーダーの計算（1 つ目の ComfyUI。重みは RAM。Qwen のモデルが載っているあいだはエンコードが OutOfMemoryError になる）。2 つ目の ComfyUI（`comfyui-gpu1.service`、8189。art-studio が空いているほうへ投げる。下の「[dekahamuntu: GPU ごとの ComfyUI](#dekahamuntu-gpu-ごとの-comfyuiissue-96)」。2026-11-27 日本時間に入れた） | ComfyUI と独立に常駐できる。H3 Image は 2 枚に分けると本体の入れ替えが起きない（下の「[実測（2026-11-14）: MiniMax H3 Image](#実測2026-11-14-minimax-h3-imagedekahamuntu)」）。ComfyUI は 1 つの常駐で 1 度に 1 つの job しか回さないので、2 つ目を立てると GPU 1 の空いている時間に画像を作れる（実測で 1 枚の秒数は変わらず、まとめて作る量は 2 倍） |
 | dekahamuntu GPU 0+1 | Flash-Next を束ねて（`ai-mode llm-dual`） | 長い作業で速さが要るとき。2 つの ComfyUI は止まる |

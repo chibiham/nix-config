@@ -890,6 +890,8 @@ chibihamuntu（`COMFY_REF` が空）では、`git pull --ff-only` → 依存 →
 
 ## Qwen3.8（27B / Flash-Next）
 
+chibihamuntu では Qwen4-35B-A3B も同じ Router に足す（下の「[Qwen4-35B-A3B](#qwen4-35b-a3bchibihamuntuissue-11)」）。
+
 Home Manager設定を適用すると、CUDA対応llama.cppと、ComfyUI/Qwenを切り替える
 `ai-mode`コマンドが導入される。Ubuntu管理のNVIDIAドライバから`libcuda`だけを
 ユーザー領域へリンクするため、Nix製CUDAアプリのための追加sudo設定は不要。
@@ -948,6 +950,173 @@ nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config
 bashの設定（[ADR 0003](adr/0003-ubuntuのbashにもpathを通す.md)）を含む世代へ初めて上げるときは、Ubuntu標準の`~/.bashrc`・`~/.profile`とぶつかるので`-b backup`を付ける（元のファイルは`~/.bashrc.backup`・`~/.profile.backup`に残る）。上げたらログインし直し、`which pnpm node`と`ssh <ホスト> 'command -v pnpm node'`で両方が出ることを確かめる。
 
 `bootstrap-ubuntu.sh`はsshdを有効化するが、UFWは自動で有効化しない。先にLANまたはTailscale経由のSSH接続を別端末から確認する。ファイアウォールを使う場合は、現在の接続経路を許可してから有効化する。
+
+### Qwen4-35B-A3B（chibihamuntu。issue 11）
+
+`Qwen/Qwen4-35B-A3B`（MoE 35B、1語ごとに約 3B。画像も読める。40 層、専門家 256 のうち 8 + 共有 1 を使う）を、chibihamuntu の `qwen38.service` の Router に足す。量子化は unsloth の UD-Q6_K_XL（速さより質を取る、本人の決め。2026-12-05）。
+
+- 取るもの（`unsloth/Qwen4-35B-A3B-GGUF`、revision `85a51187…` に固定、sha256 を確かめる）: 本体 `Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf`（30.45GB。MTP の層 915MB を含む。MTP を使わなければ読まない）、n-gram の表（engram、`per_layer_token_embd`、Q8_0）だけの `…-00002-of-00002.gguf`（21.76GB）、`mmproj-BF16.gguf`（0.90GB）。合わせて約 53.1GB、置き場は `~/models/qwen4-35b-a3b/`（`QWEN4_MODEL_DIR` で変えられる）
+- 本体の専門家は、`n-cpu-moe`（前から N 層の専門家を RAM に置く。`QWEN4_N_CPU_MOE`、初めの値は 16）で VRAM と RAM に分ける。n-gram の表は `override-tensor = per_layer_token_embd=CPU` で VRAM に載せず、RAM（mmap）に置く（unsloth の手順。1 語ごとに表の数行しか読まない）
+- 128K ctx・Q8 の KV・flash-attn は unit の引数を引き継ぐ（unit は変えていない）。Router の引数は preset の節より勝つので、Qwen4 だけ ctx や KV の型を変えることはできない（1.1.1 で確かめた: 節に書いた `ctx-size` は無視された）。sampling は unsloth の勧める値（`temp 1.0`・`top-p 0.95`・`top-k 20`・`min-p 0.0`。thinking のとき。既定は thinking）を preset に書く。chat template は GGUF のもの。batch・ubatch は既定（512）
+- MTP の投機的デコード（`QWEN4_MTP_DRAFT_N_MAX`）は既定で切。出力の質は変わらないが、VRAM を使う（MTP の層 873MiB、draft の KV 約 320MiB（主の KV が q8_0 でも f16）と計算用。unsloth は約 2GB の余裕を見るよう書いている）。unsloth の約 1.3 倍は全部を GPU に置いたときの値で、ここでは専門家の約 4 割が RAM にある。速くなるかは実機で計るまで分からないので、入れたあとに試す（下の「MTP を試す手順」）
+- dekahamuntu には足さない（本人: dekahamuntu は art-studio で使うので chibihamuntu で動かす）。入れるかはホストの設定の `QWEN4_INSTALL` で決まる: chibihamuntu の env は `1`、dekahamuntu の env と設定ファイルのないホストは `0`（0 のホストでは、スクリプトの動きは前と同じ）
+- llama.cpp は build 12969 以降が要る（PR 33626 が、Qwen4-35B-A3B の語彙・chat template・parser を足した）。flake の llama.cpp は 1.1.1（build 12977）。スクリプトは `QWEN4_INSTALL=1` のとき、何も止める前に `llama-server --version` の `(build <数>` を見て、古ければ止まる（読めなければ注意を出して進む）。それより前の版でこの GGUF がどうなるか（読み込めない・読めても答えがおかしい）は確かめていないが、どちらにしてもサービスを止めて約 53GB を取る前に止め、先に switch してもらう。preset の Qwen4 の節に書く鍵は、0.6.0 の help にも全部ある
+
+置き方の見積もり（**見積もり。実機で確かめていない**、2026-12-05。`n-cpu-moe 16`、128K ctx、MTP 切）。大きさは GGUF のヘッダー（テンソルの合計がデータの範囲と合うのを確かめた）と、Mac で重みなしで読み込ませた llama.cpp 1.1.1 のログから:
+
+| もの | VRAM | RAM | 計算 |
+|---|---|---|---|
+| 専門家（GPU に 24 層） | 14.77GiB | — | `n-cpu-moe` が動かす `blk.<i>.ffn_{gate,up,down}_exps`（Q6_K）は 1 層 660,602,880 バイト = 630.0MiB。× 24 = 15,854,469,120 バイト。共有の専門家は動かない |
+| 専門家（RAM に 16 層） | — | 9.84GiB（mmap） | 630.0MiB × 16 = 10,569,646,080 バイト |
+| 本体のほかの重み | 2.38〜2.89GiB | 0〜0.50GiB | MTP の層を除いて 3,100,709,376 バイト（2.89GiB）。うち `token_embd`（540,344,320 バイト）は llama.cpp ではふつう CPU 側に残る（CUDA では確かめていない） |
+| MTP の層（`blk.40`、自分の専門家を含む） | 0（切のときは読まない） | — | 915,168,256 バイト = 872.8MiB。`spec-type` がなければログに使わないと出る |
+| n-gram の表（`per_layer_token_embd`） | — | 20.27GiB（mmap） | [128, 160003584] の Q8_0 = 21,760,487,424 バイト。触ったページだけが RAM に載る |
+| KV（Q8、128K） | 1.66GiB | — | 読み込みのログ: 主の KV（attention の 10 層）1360MiB + indexer の KV 340MiB = 1700MiB（f16 なら 3200MiB）。ctx に比例 |
+| recurrent の状態 | 0.06GiB | — | 63MiB（ctx によらない） |
+| mmproj | 0.84GiB | — | llama-server の見積もり「worst-case memory usage of mmproj is 860.98 MiB」 |
+| 計算用・CUDA の初期化 | 分からない | — | Mac の CPU の値は使えない。CUDA の初期化はふつう数百 MiB |
+| 合計 | 19.7〜20.2GiB + 計算用・CUDA の初期化 | 約 30.1GiB（mmap）+ llama-server 自身 | 3090 は 24GiB（24,576MiB）。計算用と初期化で 1〜2GiB なら 2〜3GiB 残る |
+
+初めの値を控えめにした理由: 3090 は負荷の立ち上がりで PCIe から落ちたことがある（2026-11-28〜12-03、Xid 79）。初回の読み込みが OOM で落ちるより、余るほうがよい。詰めると 14〜15 になる見込み（1 層 630MiB）で、値は下の「n-cpu-moe を実機で調べる手順」で決める。
+
+ほかの数字（モデルのメタデータ）: context_length 1,048,576、block_count 41（40 + MTP）、専門家 256・使うのは 8、full_attention_interval 4（attention 10 層、recurrent 30 層）。
+
+#### 入れ方（本人が流す）
+
+実機での作業はすべて本人がする。エージェントは実機では何も流していない（2026-12-05）。
+
+確かめたこと・確かめていないこと（2026-12-05）:
+
+- Mac mini（aarch64-darwin）で、同じ上書きの llama.cpp 1.1.1（Metal 版）をビルドした（ctest 60/60 が通った）。重みは本物でなく、GGUF のヘッダーを HTTP の range で取り、ファイルを sparse で伸ばしたもの。CPU だけで、生成はしていない
+- そのうえで、Qwen3.8-27B UD-Q4_K_M + mmproj（arch `qwen35`）、Qwen3.8-Flash-Next UD-Q3_K_XL の 3 分割（n-cpu-moe 38・batch 2048、arch `qwen4exp`）、Qwen4-35B-A3B UD-Q6_K_XL の 2 分割 + mmproj（`override-tensor per_layer_token_embd=CPU`・`n-cpu-moe 16`、arch `qwen4exp`、912 テンソル）が、どれも「model loaded」まで進んだ。Qwen4 は `spec-type draft-mtp`・`spec-draft-n-max 1` でも進んだ（「creating MTP draft context against the target model」）
+- unit の引数は全部 1.1.1 にあり、意味も同じ。Router の `/models`（`.data[].id`、`.data[].status.value` が unloaded → loading → loaded、`--sleep-idle-seconds` で `sleeping`）・`/models/load`・`/models/unload` は `ai-mode` の使い方どおりに動く。unload は子プロセスが終わる前に返る（0.6.0 と同じ）
+- preset の鍵（`model`・`mmproj`・`n-cpu-moe`・`batch-size`・`ubatch-size`・`override-tensor = per_layer_token_embd=CPU`・`temp`・`top-p`・`top-k`・`min-p`・`spec-type = draft-mtp`・`spec-draft-n-max`）は 1.1.1 の Router で通った
+- 確かめていない: x86_64-linux の CUDA 版のビルド（derivation の評価だけ。GGML_CUDA が入り、LLAMA_BUILD_NUMBER が 12977、buildInputs に cuda_nvml_dev がある）、本物の重み、生成、VRAM の使用量、速さ、2 枚に分ける形
+
+```bash
+cd ~/.config/nix-config && git pull
+
+# 1. Home Manager を適用する。llama.cpp 1.1.1 を CUDA つきでソースからビルドするので時間がかかる
+nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config#$USER@ubuntu-server
+
+# 2. 版を確かめる（stderr に version: 1.1.1 (build 12977, commit 1579b02) と出ること）
+llama-server --version
+
+# 3. Router を起こし直し、今の Qwen3.8 のモデルが新しい llama.cpp でも読めて答えるのを確かめる（27B と Flash-Next）
+ai-mode qwen    # ComfyUI を止めて Qwen を専有
+systemctl --user restart qwen38.service
+for m in Qwen3.8-27B-UD-Q4_K_M Qwen3.8-Flash-Next-UD-Q3_K_XL; do
+  curl -fsS -H 'Content-Type: application/json' -d "{\"model\":\"$m\"}" http://127.0.0.1:8080/models/load
+  curl -fsS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+    -d "{\"model\":\"$m\",\"messages\":[{\"role\":\"user\",\"content\":\"1+1は?\"}],\"max_tokens\":256}" \
+    | jq -r '.choices[0].message.content, .timings'
+done
+curl -fsS http://127.0.0.1:8080/models | jq -r '.data[] | "\(.id) \(.status.value)"'
+
+# 4. 空きを確かめる（約 53GB 要る）
+df -h ~/models
+
+# 5. 入れる（ComfyUI と Qwen を止め、約 53GB を sha256 を確かめながら取り、preset を書き直し、Router を起こす）
+~/.config/nix-config/scripts/install-qwen38-ubuntu.sh
+```
+
+- 2 で古い版（`version: 0.6.0 (build 11429, commit d812350)`）が出れば、1 が終わっていない。5 のスクリプトも、build が 12969 より前なら何も止めずに止まる
+- 3 で今のモデルが読めない・答えないなら、5 に進まない。ビルド（1）が失敗したとき・3 で戻したいときは、Home Manager の前の世代に戻す（`nix run ~/.config/nix-config#home-manager -- generations` で前の世代のパスを見て `<パス>/activate` を流し、`systemctl --user restart qwen38.service`）か、llama.cpp を上げた commit を revert して switch し直す
+- 5 は流し直しても、置いたファイルは取り直さない。途中で切れたら流し直せば続きから取る（取り終えた `.part` は sha256 を確かめ、合わなければ初めから取り直す）
+- 5 の最後で Router を起こす。ComfyUI は止まったままなので、戻すときは `ai-mode comfy`
+
+#### 選び方
+
+- Router の Web UI（`https://chibihamuntu.tailded45d.ts.net:8443`）のモデルの一覧で `Qwen4-35B-A3B-UD-Q6_K_XL` を選ぶ。Router は `--models-max 1` なので、前のモデルは降ろされる
+- Codex: `codex -p qwen-local-qwen4`（`~/.codex/qwen-local-qwen4.config.toml`、Home Manager が配る。128K ctx）
+- API: `http://127.0.0.1:8080/v1`（tailnet からは上の 8443）で `"model": "Qwen4-35B-A3B-UD-Q6_K_XL"`
+- Pi・Qwen Code の一覧には足していない。omp は Router の一覧を読むので、そのまま出る見込み（確かめていない）
+
+#### 確かめ方
+
+ComfyUI が VRAM を持っていると数字が変わるので、`ai-mode qwen` にしてから計る。
+
+```bash
+M=Qwen4-35B-A3B-UD-Q6_K_XL
+free -h; nvidia-smi --query-gpu=memory.used,memory.total --format=csv   # 読み込む前
+
+# 読み込みと状態（loaded になるまで待つ）
+curl -fsS -H 'Content-Type: application/json' -d "{\"model\":\"$M\"}" http://127.0.0.1:8080/models/load
+curl -fsS http://127.0.0.1:8080/models | jq -r '.data[] | "\(.id) \(.status.value)"'
+nvidia-smi --query-gpu=memory.used,memory.total --format=csv            # 読み込んだ直後
+
+# 答えが返るか。timings の prompt_per_second（入力）・predicted_per_second（生成）が速さ
+curl -fsS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$M\",\"messages\":[{\"role\":\"user\",\"content\":\"日本の県庁所在地を5つ挙げて\"}],\"max_tokens\":1024}" \
+  | jq '{content: .choices[0].message.content, timings}'
+
+# 画像（任意）
+curl -fsS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$M\",\"max_tokens\":512,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"何が写っている?\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,$(base64 -w0 ~/test.png)\"}}]}]}" \
+  | jq -r '.choices[0].message.content'
+
+# 長い問い（数万トークン）のあとにもう一度 VRAM を見る。KV と計算用の場所が増えた一番高いところを読む
+nvidia-smi --query-gpu=memory.used,memory.total --format=csv
+
+# RAM: Router の子プロセス（--model に Qwen4 のパスがある llama-server）の RSS
+PID=$(pgrep -f 'llama-server.*Qwen4-35B-A3B' | head -n 1)
+grep -E 'VmRSS|RssAnon|RssFile' /proc/$PID/status
+free -h
+
+# 速さはログにも出る（eval time … tokens per second）。3090 が落ちていないか（Xid）も見る
+journalctl --user -u qwen38 --since '10 min ago' | grep -E 'eval time|out of memory|failed'
+journalctl -k --since '1 hour ago' | grep -i xid
+```
+
+- mmap した重み（RAM に置いた専門家と n-gram の表）は、`free` では `buff/cache` に、RSS では触ったページだけが `RssFile` に出る。どちらか一方では足りないので、両方を書き留める
+- 読み込みの直後はページキャッシュが温まっていないので遅い。速さは、同じ問いを 2〜3 回流したあとの値を使う
+- 読み込みのログに `tensor overrides to CPU are used with mmap enabled – consider using --load-mode none` と出るのは、この形では出るもの（1.1.1 で確かめた）。`per_layer_token_embd.weight`（20752MiB）は「lazy read enabled」と出て、要るところだけ読まれる（`--lazy-mode` の既定 auto は 4GiB を超えるテンソルで有効。`--load-mode` の既定も auto）。既定のまま使う（Flash-Next と同じく mmap とページキャッシュ）
+- 生成がディスクの読みで止まる（問いのあいだも `iostat` などで読みが続き、遅い）ときだけ、`load-mode = none` を試す。RAM 側の重み（専門家約 9.8GiB と表 20.3GiB）をプロセスのメモリに読み込むので、読み込みは遅くなるが、ページキャッシュに頼らない。設定は足していないので、`~/.config/llama.cpp/qwen38-models.ini` の Qwen4 の節に手で 1 行足して `systemctl --user restart qwen38.service`。次に `install-qwen38-ubuntu.sh` を流すと preset は書き直される。鍵を書き間違えると Router 全体が起動しない（Qwen3.8 のモデルも使えなくなる。1.1.1 で確かめた: `failed to initialize router models: option '…' not recognized in preset`）ので、起こし直したら `systemctl --user status qwen38` と `/models` を見る
+
+書き留める値（`docs/ai-server-placement.md` の chibihamuntu の LLM の表と、`hosts/ubuntu/chibihamuntu.env` のコメントへ写す）:
+
+| 項目 | 値 |
+|---|---|
+| 日付・llama.cpp の build・`n-cpu-moe`・MTP | |
+| VRAM（読み込んだ直後 / 長い問いのあと、MiB） | |
+| RAM（`free` の used・buff/cache、子プロセスの VmRSS・RssFile） | |
+| 入力の速さ（prompt_per_second、短い問い / 長い問い） | |
+| 生成の速さ（predicted_per_second） | |
+| 画像の問いが通ったか | |
+| `journalctl -k` の Xid（件数） | |
+
+#### n-cpu-moe を実機で調べる手順
+
+1. 上の「確かめ方」で読み込み、長い問いのあとの VRAM（一番高いところ）を読む。空き = 24,576MiB − `memory.used`
+2. 専門家 1 層は 630MiB（GGUF のヘッダーから）。`n-cpu-moe` を 1 下げると VRAM が約 630MiB 増え、1 上げると減る。16 から詰めると 14〜15 になる見込み
+3. 決まり: 一番高いところで 1GiB 以上空けておく。空きが約 1.7GiB 以上なら 1 下げて読み込み直す。ジャーナルに `out of memory` が出る・読み込みが失敗するなら 2 上げる
+4. 値は `hosts/ubuntu/chibihamuntu.env` の `QWEN4_N_CPU_MOE` に書くか、一度だけなら `QWEN4_N_CPU_MOE=15 ~/.config/nix-config/scripts/install-qwen38-ubuntu.sh` で流す（流し直してもモデルは取り直さない。preset を書き直して Router を起こし直す）
+5. 決まった値・計った日・VRAM の空きを、env のコメントと `docs/ai-server-placement.md` に書いてコミットする
+
+#### MTP を試す手順
+
+1. `n-cpu-moe` を 2〜3 上げる（まず 3。MTP の層 873MiB・draft の KV 約 320MiB・その計算用を空ける。見積もり）
+2. `QWEN4_MTP_DRAFT_N_MAX=1 QWEN4_N_CPU_MOE=<今の値 + 3> ~/.config/nix-config/scripts/install-qwen38-ubuntu.sh`（preset に `spec-type = draft-mtp`・`spec-draft-n-max = 1` が入る。この 2 つの鍵は 1.1.1 で読み込めることを Mac で確かめた。preset を手で直すときは、1.1.1 の Router は知らない鍵 1 つで全体が起動しなくなることに気をつける）
+3. 上の「確かめ方」と同じ問いで `predicted_per_second` を比べる（MTP 切の値と、同じ温まり方で）。VRAM の空きも見る
+4. 速ければ `2` でも試す。速くなった値だけを env に書く（`QWEN4_MTP_DRAFT_N_MAX` と、上げた `QWEN4_N_CPU_MOE`）。速くならなければ空のまま
+
+#### 外し方
+
+`hosts/ubuntu/chibihamuntu.env` の `QWEN4_INSTALL` を `0` にして（一度だけなら `QWEN4_INSTALL=0` を付けて）`install-qwen38-ubuntu.sh` を流す。preset から Qwen4 の節が消える。ファイルは消さないので、53GB を空けるなら `rm -r ~/models/qwen4-35b-a3b` を手で流す。
+
+#### dekahamuntu
+
+dekahamuntu も次の `home-manager switch`（`$USER@dekahamuntu`）で llama.cpp 1.1.1 になる。unit と preset は変わらない（`QWEN4_INSTALL=0`）。unit の引数と、`ai-mode` が使う Router の API（`/models`・`/models/load`・`/models/unload`）は、1.1.1 で同じように動くことを Mac で確かめた（2026-12-05。2 枚に分ける形と CUDA 版は確かめていない）。switch のあと、Flash-Next が読めて答えるのを確かめる:
+
+```bash
+systemctl --user restart qwen38.service
+curl -fsS -H 'Content-Type: application/json' -d '{"model":"Qwen3.8-Flash-Next-UD-Q3_K_XL"}' http://127.0.0.1:8080/models/load
+curl -fsS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"Qwen3.8-Flash-Next-UD-Q3_K_XL","messages":[{"role":"user","content":"1+1は?"}],"max_tokens":256}' \
+  | jq -r '.choices[0].message.content, .timings'
+```
+
+GPU 1 に Qwen のモデルが載ったままだと MiniMax H3 Image のエンコードが OutOfMemoryError になるので、確かめたら降ろす（`ai-mode split` か `/models/unload`）。
 
 ## 管理境界
 

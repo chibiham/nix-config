@@ -167,6 +167,9 @@ class Sandbox:
             "aria2c": FAKE_ARIA2C,
             "uvx": FAKE_UVX,
             "llama-server": FAKE_LOG,
+            # 本物の tailscale を呼ばない（install-qwen38-ubuntu.sh の最後の段が、テストを流す機械の Serve を書き換えてしまう）。
+            # status が失敗するので、スクリプトは公開の段を飛ばす
+            "tailscale": FAKE_LOG + "sys.exit(1)\n",
             "uname": "#!/bin/sh\necho Linux\n",
             # git lfs だけまねる（ほかは本物の git）
             "git": f'#!/bin/sh\nif [ "$1" = lfs ]; then exit 0; fi\nexec {shutil.which("git")} "$@"\n',
@@ -613,23 +616,33 @@ class SameAsBeforeTests(unittest.TestCase):
         self.assertEqual(rc, 1)
 
     def test_qwen_same(self):
-        # chibihamuntu は qwen38.service だけ（束ねる unit はない）。dekahamuntu は Conflicts= の 1 行だけが違うはずなので別に見る
-        for host in ("chibihamuntu", "nohost-test"):
+        # chibihamuntu は qwen38.service だけ（束ねる unit はない）。Qwen4-35B-A3B（issue 11）を切った形（QWEN4_INSTALL=0）で比べる。
+        # Qwen4 を入れる既定の形は test_qwen_chibihamuntu_differs_only_by_qwen4
+        for host, env in (("chibihamuntu", {"QWEN4_INSTALL": "0"}), ("nohost-test", None), ("dekahamuntu", None)):
             with self.subTest(host=host):
-                self.assert_same_run("install-qwen38-ubuntu.sh", host=host)
+                rc, out, err, units, _calls = self.assert_same_run("install-qwen38-ubuntu.sh", host=host, env=env)
+                self.assertEqual(rc, 0, out + err)
+                self.assertNotIn("Qwen4", out + err)
 
-    def test_qwen_dekahamuntu_differs_only_in_conflicts(self):
+    def test_qwen_chibihamuntu_differs_only_by_qwen4(self):
         new, old = self.pair()
         for sb in (new, old):
-            r = sb.run("install-qwen38-ubuntu.sh", host="dekahamuntu")
+            r = sb.run("install-qwen38-ubuntu.sh", host="chibihamuntu")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # unit は前と 1 バイトも違わない。preset は前のものの後ろに Qwen4 の節が付くだけ
+        self.assertEqual(sorted(p.name for p in new.units.iterdir()), sorted(p.name for p in old.units.iterdir()))
         self.assertEqual(new.unit("qwen38.service"), old.unit("qwen38.service"))
-        a = new.unit("qwen38-dual.service").splitlines()
-        b = old.unit("qwen38-dual.service").splitlines()
-        diff = [(x, y) for x, y in zip(a, b) if x != y]
-        self.assertEqual(len(a), len(b))
-        self.assertEqual(diff, [("Conflicts=qwen38.service comfyui.service comfyui-gpu1.service",
-                                 "Conflicts=qwen38.service comfyui.service")])
+        preset = ".config/llama.cpp/qwen38-models.ini"
+        a = (new.home / preset).read_text().replace(str(new.home), "<HOME>")
+        b = (old.home / preset).read_text().replace(str(old.home), "<HOME>")
+        self.assertTrue(a.startswith(b))
+        self.assertTrue(a[len(b):].startswith("\n[Qwen4-35B-A3B-UD-Q6_K_XL]\n"), a[len(b):])
+        # 流すコマンドは、Qwen4 の取得 3 つと llama-server --version が足されるだけ
+        def calls(sb):
+            return [[sb.normalize(x) for x in c] for c in sb.calls()]
+        extra = [c for c in calls(new) if c[0] == "llama-server" or any("Qwen4-35B-A3B" in x for x in c)]
+        self.assertEqual([c for c in calls(new) if c not in extra], calls(old))
+        self.assertEqual(len(extra), 4)
 
     def test_art_studio_same(self):
         for host in ("chibihamuntu", "nohost-test"):

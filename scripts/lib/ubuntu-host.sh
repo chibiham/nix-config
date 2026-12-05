@@ -4,7 +4,7 @@
 # ホスト名は UBUNTU_HOST（なければ `hostname -s`）で決め、
 # hosts/ubuntu/<ホスト名>.env があれば読む。変数の意味は hosts/ubuntu/README.md。
 #
-# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ だけは空。下のコメント）。
+# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ だけは空、QWEN4_INSTALL は 0。下のコメント）。
 # hosts/ubuntu/ にファイルがないホストでも、これまでどおりに動く。
 # 呼び出し側の環境変数で個別に上書きできる（例: COMFY_CUDA_DEVICES=1 install-comfyui-ubuntu.sh）。
 
@@ -123,6 +123,13 @@ unset _ubuntu_host_repo
 # llama-server（Router）の --sleep-idle-seconds。この秒数だけ使われなかったモデルを降ろしてVRAMを空ける
 # （次の要求で読み込み直す）。空ならunitに書かない
 : "${QWEN_SLEEP_IDLE_SECONDS:=}"
+# Qwen4-35B-A3B（unsloth の UD-Q6_K_XL・mmproj）を取得して qwen38.service の Router に足すか（issue 11）。
+# 既定は 0（取らない・足さない）。chibihamuntu の env だけが 1
+: "${QWEN4_INSTALL:=0}"
+# Qwen4-35B-A3B の専門家を RAM に置く層の数（40 層中。0〜40）。値は見積もり（docs/ubuntu-server.md の「Qwen4-35B-A3B」）
+: "${QWEN4_N_CPU_MOE:=16}"
+# Qwen4-35B-A3B の MTP の投機的デコード（spec-draft-n-max、1〜6）。空なら使わない（既定）
+: "${QWEN4_MTP_DRAFT_N_MAX:=}"
 # Applioを排他にするunit
 : "${APPLIO_CONFLICTS:=comfyui.service qwen38.service}"
 
