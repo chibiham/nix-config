@@ -38,3 +38,7 @@ updated: 2026-12-05
 ## 進め方
 
 (エージェントが書く)
+
+## 作業ログ
+
+- 2026-12-05 14:10 [agent] 調べた: llama.cpp の v1.1.1(b12977、2026-12-04)に PR 33626 の merge(74e7f44)が入っている(GitHub の compare で ahead 8・behind 0)。nixpkgs-unstable の先頭(2026-12-01)は 1.1.0(b12774)でまだ無く、master は 1.1.1。flake.lock の unstable(2026-10-20)は 0.6.0(b11429)。unsloth/Qwen4-35B-A3B-GGUF の revision は 85a51187…、UD-Q6_K_XL は 00001(30,450,999,392 B)と 00002(engram Q8_0、21,760,487,616 B)、mmproj-BF16 は 902,822,144 B。MTP の頭は本体の 1 つ目のファイルに入っている(Q6 は 0.92GB)。方針: llama-cpp だけを overrideAttrs で 1.1.1 に上書き(unstable が 1.1.1 以上になったら自動で外れる)
