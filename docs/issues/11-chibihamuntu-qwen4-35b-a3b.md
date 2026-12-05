@@ -69,3 +69,38 @@ goal:
 Mac の llama-server 1.1.1 と既存のヘッダーのみの sparse fixture で、Qwen4・Qwen3.8-27B・Flash-Next のロード／アンロードを確認。CUDA ビルド・実重みでの生成・実機のメモリ使用量は未検証。コード変更・コミット・実機反映なし。作業ログ記録済み。
 
 REVIEW_OK
+
+## エージェントの結果(2026-12-05 15:08)
+
+3 つの完了条件を満たし、`agent/11` に 2 つ commit しました(`11e0082`、`04570ab`)。実機には何も入れていません。x86_64-linux の CUDA 版の llama.cpp 1.1.1 はまだどこでも build しておらず、初めて build されるのは chibihamuntu での `home-manager switch` のときです。
+
+## 入れたもの
+
+- **llama.cpp 1.1.1(build 12977)**: `nix/llama-cpp-1.1.1.nix` で llama-cpp だけを上書きし、`flake.lock` は動かしていません。
+  - 効くのは Ubuntu 機だけで、dekahamuntu も次の switch で 1.1.1 になります。Mac は 0.6.0 のままで、drv も前と同じです。
+  - nixpkgs の unstable が 1.1.1 以上になれば使われなくなるので、そのときファイルと呼び出しを消します。
+- **インストーラ**: `install-qwen38-ubuntu.sh` に `QWEN4_INSTALL` を足しました。chibihamuntu の env だけ 1 で、dekahamuntu と設定ファイルのないホストは 0 です。
+  - 1 のホストは、固定した revision から本体・n-gram の表・mmproj(約 53GB)を sha256 つきで取り、Router の preset に節を足します。
+  - n-gram の表は `override-tensor = per_layer_token_embd=CPU` で RAM(mmap)に置きます。
+  - 何も止める前に llama-server の build が 12969 以降かを見て、古ければ止まります。
+  - unit は変えておらず、0 のホストの動きは前と同じです。
+- **`n-cpu-moe` は 16**: 見積もりの値です。専門家は 1 層 630MiB で、GPU 側は 19.7〜20.2GiB に計算用と CUDA の初期化の分が乗ります。3090 が落ちた経緯があるので控えめにしてあり、実機で詰めると 14〜15 になる見込みです。
+- **MTP は既定で切**: 質は変わりませんが VRAM を約 1.2GiB 以上使い、専門家の約 4 割が RAM にある形で速くなるかは計るまで分かりません。`QWEN4_MTP_DRAFT_N_MAX` で入れられます。
+- **codex の profile**: `codex -p qwen-local-qwen4` を足しました。
+- **docs**: `docs/ubuntu-server.md` の「Qwen4-35B-A3B」に、入れ方・選び方・確かめ方・`n-cpu-moe` の詰め方・MTP の試し方・外し方を書きました。
+
+## 確かめたこと
+
+- **テスト・検査**: テストは 245 件が通り、origin/develop との比べも通りました。shellcheck、4 構成の `nix eval`、`nix flake check --no-build` も通っています。
+- **Mac での build**: 同じ上書きの Metal 版を build し、ctest は 60/60 でした。
+- **読み込み**: その llama-server に、HF から取ったヘッダだけのファイル(重みは 0、CPU のみ、生成なし)を読ませました。Qwen3.8-27B、Flash-Next、Qwen4(MTP つきも)がどれも「model loaded」まで進みました。
+- **Router**: unit の引数は全部 1.1.1 にあり、`/models`・load・unload は `ai-mode` の読み方のまま動きます。preset の鍵も通りました。
+
+本物の重みでの読み込みと生成、VRAM の使用量、速さ、2 枚に分ける形は確かめていません。
+
+## 本人の手順(chibihamuntu)
+
+1. `git pull` して `home-manager switch` を流す。CUDA 版をソースから build するので時間がかかります。
+2. `llama-server --version` が `version: 1.1.1 (build 12977, …)` になったのを見る。
+3. Qwen3.8 の 27B と Flash-Next が読めて答えるのを確かめる。だめなら前の世代に戻します。
+4…
