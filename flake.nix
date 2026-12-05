@@ -66,9 +66,27 @@
               inherit cudaCapabilities;
             };
           };
+
+          # Ubuntu機のllama.cppだけをQwen4に対応した1.1.1へ上げる（nix/llama-cpp-1.1.1.nix）。
+          # Macはunstableのまま（キャッシュのある版を使う）。unstableが1.1.1以上になれば使われない。
+          useLlamaCpp111 =
+            unstable.stdenv.hostPlatform.isLinux && nixpkgs.lib.versionOlder unstable.llama-cpp.version "1.1.1";
         in
         {
-          inherit (unstable) flyctl llama-cpp;
+          inherit (unstable) flyctl;
+          llama-cpp =
+            # callPackageで包むと `.override { cudaSupport = true; }` が元の包みに届かないので、importで呼ぶ。
+            if useLlamaCpp111 then
+              import ./nix/llama-cpp-1.1.1.nix {
+                inherit (unstable)
+                  lib
+                  fetchFromGitHub
+                  cudaPackages
+                  llama-cpp
+                  ;
+              }
+            else
+              unstable.llama-cpp;
         };
 
       pkgsFor =
