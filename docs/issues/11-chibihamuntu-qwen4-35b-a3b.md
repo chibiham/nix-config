@@ -9,6 +9,7 @@ goal:
     done: false
   - text: 入れ方・選び方(Router の Web UI と codex の profile)・確かめ方(読み込めて答えが返る。VRAM と RAM の使用量、生成の速さを測る手順)が docs/ubuntu-server.md の Qwen の節に書いてあり、テストと shellcheck が通り、origin の develop に入っている。sudo・実機への反映・モデルの取得(約 52GB)は本人の手順として書き、エージェントは実機に入れない
     done: false
+updated: 2026-12-05
 ---
 # chibihamuntu で Qwen4-35B-A3B(UD-Q6_K_XL)を動かす
 
