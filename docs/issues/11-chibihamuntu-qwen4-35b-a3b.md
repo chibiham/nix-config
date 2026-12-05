@@ -1,0 +1,39 @@
+---
+status: todo
+created: 2026-12-05
+assignee: agent
+goal:
+  - text: llama.cpp(home/linux.nix の llama-cpp-cuda。flake の unstable から来る)が Qwen4 に対応した版(mainline の PR 33626 が入った b12969 以降)になる。nixpkgs の unstable にまだ無ければ、llama.cpp だけを新しい版に上書きする形で入れる(ほかの包みは上げない)。Qwen3.8 の今のモデル(27B・Flash-Next)が新しい版でも読める
+    done: false
+  - text: install-qwen38-ubuntu.sh(か、それを広げた入れ方)が chibihamuntu に Qwen4-35B-A3B の unsloth の UD-Q6_K_XL(本体と n-gram の表の2つのファイル)と mmproj を固定したリビジョンから取得し、qwen38.service の Router の preset に足す。n-gram の表(engram、per_layer_token_embd)は RAM に置き、VRAM(RTX 3090 24GB)に収まらない分の専門家は n-cpu-moe で RAM に置く。値は見積もりでよく(本体 30.45GB、24GB に KV と作業用の場所を残す)、実機で調べる手順を docs に書く。MTP の投機的デコードは入れるかを実装で決める。dekahamuntu には足さない(ホストの設定で入切できる)
+    done: false
+  - text: 入れ方・選び方(Router の Web UI と codex の profile)・確かめ方(読み込めて答えが返る。VRAM と RAM の使用量、生成の速さを測る手順)が docs/ubuntu-server.md の Qwen の節に書いてあり、テストと shellcheck が通り、origin の develop に入っている。sudo・実機への反映・モデルの取得(約 52GB)は本人の手順として書き、エージェントは実機に入れない
+    done: false
+---
+# chibihamuntu で Qwen4-35B-A3B(UD-Q6_K_XL)を動かす
+
+## 内容
+
+本人(2026-12-04〜05、原文):「Qwen4 36Bが出たんですが、RTX3090または5060のどちらで、どの量子化モデルを使うのがよさそうか検討してみて欲しい。速度より性能重視はしたいかも」
+執事は dekahamuntu の 2 枚(32GB)で UD-Q6_K_XL を勧めたが、本人「Dekahamuntuはわりとart-studioで使うしchibihamuntuで動かしたいかな。。その場合でもramに逃がすことにかわりないよね？最近ちょっと調子いいし。」
+執事が chibihamuntu で UD-Q6_K_XL(専門家の約 8GB と n-gram の表 21.8GB を RAM)と答え、「進めて！」
+
+## いまの形(2026-12-05 に執事が調べた)
+
+- 本人の言う「Qwen4 36B」は、2026-12-03 に出た `Qwen/Qwen4-35B-A3B` と見ている(36B という名のものは無い)。MoE(35B、1語ごとに約 3.8B)、画像も読める、1M context、Apache-2.0。20B の n-gram の埋め込み(engram)を RAM か SSD に置ける作り
+- unsloth の GGUF(`unsloth/Qwen4-35B-A3B-GGUF`)の UD-Q6_K_XL は、本体 30.45GB と engram の表(Q8_0)21.76GB の 2 ファイル。mmproj は BF16 0.90GB。unsloth の KLD は UD-Q4_K_XL 0.0375、UD-Q6_K_XL 0.0247、UD-Q8_K_XL 0.0171
+- KV は、40 層のうち伸びる KV を持つのは 10 層(QSA、KV ヘッド 2、head_dim 256)で、BF16 で約 20KiB/token の見積もり(32k で 1GB 弱。確かめていない)
+- llama.cpp の対応は PR 33626(2026-12-03 merge、b12969 から)。engram を別のファイルで読むのは PR 31185。engram を RAM に置くのは `-ot per_layer_token_embd=CPU`(unsloth の手順。確かめていない)。MTP は `--spec-type draft-mtp`
+- chibihamuntu の llama.cpp は dekahamuntu と同じく build 11429 前後と見られ(dekahamuntu は 0.6.0 build 11429)、このままでは読めない
+- chibihamuntu は RTX 3090 24GB・RAM 64GB。3090 は負荷の立ち上がりで PCIe から落ちる症状がある(2026-11-28〜12-03、Xid 79。本人が付け替えて 3090 のせいと確かめた)。いまは 29 時間落ちずに動いている
+- Qwen と LoRA の学習は unit の Conflicts= で排他(今のまま)
+
+## 守ること
+
+- Qwen3.8 の今のモデルと、dekahamuntu の Qwen の形(qwen38-dual など)を壊さない
+- sudo・実機への反映・モデルの取得・再起動はしない(本人がする)。確かめはテスト・shellcheck・`nix flake check` か build の評価など、実機に触れないもので
+- 秘密は使わない(公開の HF から取る)
+
+## 進め方
+
+(エージェントが書く)
