@@ -42,3 +42,4 @@ updated: 2026-12-05
 ## 作業ログ
 
 - 2026-12-05 14:10 [agent] 調べた: llama.cpp の v1.1.1(b12977、2026-12-04)に PR 33626 の merge(74e7f44)が入っている(GitHub の compare で ahead 8・behind 0)。nixpkgs-unstable の先頭(2026-12-01)は 1.1.0(b12774)でまだ無く、master は 1.1.1。flake.lock の unstable(2026-10-20)は 0.6.0(b11429)。unsloth/Qwen4-35B-A3B-GGUF の revision は 85a51187…、UD-Q6_K_XL は 00001(30,450,999,392 B)と 00002(engram Q8_0、21,760,487,616 B)、mmproj-BF16 は 902,822,144 B。MTP の頭は本体の 1 つ目のファイルに入っている(Q6 は 0.92GB)。方針: llama-cpp だけを overrideAttrs で 1.1.1 に上書き(unstable が 1.1.1 以上になったら自動で外れる)
+- 2026-12-05 14:14 [agent] サブエージェント 2 つに渡した(opus・medium): (1) flake.nix で llama-cpp だけを 1.1.1 に上書きし、Mac で build と、重みなしの読み込み(ヘッダだけのスパースファイル)で Qwen3.8 27B・Flash-Next・Qwen4 と Router の API を確かめる (2) install-qwen38-ubuntu.sh に Qwen4(QWEN4_INSTALL、chibihamuntu だけ 1)・テスト・codex の profile・docs。MTP は既定で切(QWEN4_MTP_DRAFT_N_MAX で入れられる)、n-cpu-moe の初めの値は 16(見積もり)
