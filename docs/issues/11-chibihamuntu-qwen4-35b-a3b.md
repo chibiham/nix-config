@@ -2,14 +2,14 @@
 status: doing
 created: 2026-12-05
 assignee: agent
+updated: 2026-12-05
 goal:
   - text: llama.cpp(home/linux.nix の llama-cpp-cuda。flake の unstable から来る)が Qwen4 に対応した版(mainline の PR 33626 が入った b12969 以降)になる。nixpkgs の unstable にまだ無ければ、llama.cpp だけを新しい版に上書きする形で入れる(ほかの包みは上げない)。Qwen3.8 の今のモデル(27B・Flash-Next)が新しい版でも読める
-    done: false
+    done: true
   - text: install-qwen38-ubuntu.sh(か、それを広げた入れ方)が chibihamuntu に Qwen4-35B-A3B の unsloth の UD-Q6_K_XL(本体と n-gram の表の2つのファイル)と mmproj を固定したリビジョンから取得し、qwen38.service の Router の preset に足す。n-gram の表(engram、per_layer_token_embd)は RAM に置き、VRAM(RTX 3090 24GB)に収まらない分の専門家は n-cpu-moe で RAM に置く。値は見積もりでよく(本体 30.45GB、24GB に KV と作業用の場所を残す)、実機で調べる手順を docs に書く。MTP の投機的デコードは入れるかを実装で決める。dekahamuntu には足さない(ホストの設定で入切できる)
     done: false
   - text: 入れ方・選び方(Router の Web UI と codex の profile)・確かめ方(読み込めて答えが返る。VRAM と RAM の使用量、生成の速さを測る手順)が docs/ubuntu-server.md の Qwen の節に書いてあり、テストと shellcheck が通り、origin の develop に入っている。sudo・実機への反映・モデルの取得(約 52GB)は本人の手順として書き、エージェントは実機に入れない
     done: false
-updated: 2026-12-05
 ---
 # chibihamuntu で Qwen4-35B-A3B(UD-Q6_K_XL)を動かす
 
@@ -44,3 +44,4 @@ updated: 2026-12-05
 - 2026-12-05 14:10 [agent] 調べた: llama.cpp の v1.1.1(b12977、2026-12-04)に PR 33626 の merge(74e7f44)が入っている(GitHub の compare で ahead 8・behind 0)。nixpkgs-unstable の先頭(2026-12-01)は 1.1.0(b12774)でまだ無く、master は 1.1.1。flake.lock の unstable(2026-10-20)は 0.6.0(b11429)。unsloth/Qwen4-35B-A3B-GGUF の revision は 85a51187…、UD-Q6_K_XL は 00001(30,450,999,392 B)と 00002(engram Q8_0、21,760,487,616 B)、mmproj-BF16 は 902,822,144 B。MTP の頭は本体の 1 つ目のファイルに入っている(Q6 は 0.92GB)。方針: llama-cpp だけを overrideAttrs で 1.1.1 に上書き(unstable が 1.1.1 以上になったら自動で外れる)
 - 2026-12-05 14:14 [agent] サブエージェント 2 つに渡した(opus・medium): (1) flake.nix で llama-cpp だけを 1.1.1 に上書きし、Mac で build と、重みなしの読み込み(ヘッダだけのスパースファイル)で Qwen3.8 27B・Flash-Next・Qwen4 と Router の API を確かめる (2) install-qwen38-ubuntu.sh に Qwen4(QWEN4_INSTALL、chibihamuntu だけ 1)・テスト・codex の profile・docs。MTP は既定で切(QWEN4_MTP_DRAFT_N_MAX で入れられる)、n-cpu-moe の初めの値は 16(見積もり)
 - 2026-12-05 14:41 [agent] llama.cpp 1.1.1 の上書き(nix/llama-cpp-1.1.1.nix、Linux だけ・unstable が 1.1.1 未満のあいだだけ)が届いた。Mac(aarch64-darwin)で同じ上書きを build(ctest 60/60)、ヘッダだけのスパースファイルで Qwen3.8-27B・Flash-Next・Qwen4(MTP つきも)が「model loaded」まで行き、Router の /models・load・unload も ai-mode の読み方のまま。Mac の drv は前と同じ。CUDA 版の build は確かめられていない(評価だけ)。見つかった誤り: インストーラの build 番号の読み方(実際の行は「version: 1.1.1 (build 12977, commit 1579b02)」)→ 直しをサブエージェントに戻した。テストが Mac の本物の tailscale serve を呼んでいた(前からの形)のも見つかり、にせの tailscale を足した
+- 2026-12-05 15:04 [agent] 完了条件 0 を済みにした: commit 11e0082。flake.nix の unstableOverlay から nix/llama-cpp-1.1.1.nix(overrideAttrs。Linux だけ・unstable が 1.1.1 未満のあいだだけ)を呼ぶ。flake.lock は動かしていない。確かめ: nix eval で ubuntu-server・dekahamuntu の llama-cpp が 1.1.1(cmakeFlags に GGML_CUDA=TRUE・LLAMA_BUILD_NUMBER=12977、buildInputs に cuda_nvml_dev、src は v1.1.1)、mac-mini は 0.6.0 のままで Mac 2 構成の activationPackage の drv は上書きの前後で同じ、flyctl も同じ。v1.1.1 が PR 33626 の merge(74e7f44)を含むのは GitHub の compare(ahead 8・behind 0)。同じ上書きを aarch64-darwin で build(ctest 60/60)、src・npmDeps のハッシュは --rebuild で通過。「Qwen3.8 が読める」は、その Mac の llama-server 1.1.1 に、HF から取ったヘッダだけのスパースファイル(重みは 0)を CPU で読ませ、Qwen3.8-27B UD-Q4_K_M + mmproj(arch qwen35)と Flash-Next UD-Q3_K_XL 3 分割(n-cpu-moe 38・batch 2048、arch qwen4exp)が「model loaded」まで進むのを見た(Qwen4 UD-Q6_K_XL も)。unit の引数は全部 1.1.1 にあり、Router の /models・load・unload は ai-mode の読み方のまま。確かめていない: x86_64-linux の CUDA 版の build、本物の重みでの読み込みと生成(本人の手順の 3 で確かめる)
