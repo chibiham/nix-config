@@ -64,6 +64,7 @@ goal:
 - 2026-12-07 10:56 [agent] 読取専用で実機確認: chibihamuntu の qwen38.service は --cors-origins https://chibihamuntu.tailded45d.ts.net:8443 と --agent を持ち active、DropInPaths は空、Environment に応急の LLAMA_ARG_CORS_ORIGINS なし。tailnet の /props・/v1/models は Origin なし/同一originで各200、evil.exampleで各403。両ホストのunit生成・--unit-onlyの回帰テストを実行中。
 - 2026-12-07 10:57 [agent] レビュー完了: develop..agent/12(a7156b0)に差し戻す不具合0件・残してよい指摘0件、REVIEW_OK。python3 -B -m unittest -v tests/test_qwen_cors_origins.py tests/test_comfyui_instances.py は79件中60件成功・19件skip(BASE_REPO/AI_MODE_SCRIPT未設定)。両ホストのorigin限定unit生成と --unit-only の停止条件を確認。chibihamuntu実機のdrop-inなし・200/403も読取専用で確認済み。dekahamuntuのswitch後の操作はdocs/ubuntu-server.md:1152-1164に記載。コード変更・コミット・サービス操作なし。
 - 2026-12-07 10:57 [agent] 実装レビュー(gpt-6.1-sol)が終わった: 差し戻す不具合 0 件、残してよい指摘 0 件
+- 2026-12-07 10:57 [agent] develop に入れた(1 件、284bbb3)。origin/develop へ push した。worktree を片付けた
 
 ## エージェントの結果(2026-12-07 10:57)
 
