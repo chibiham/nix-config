@@ -825,6 +825,30 @@ in
     requires_openai_auth = false
   '';
 
+  # Qwen4-35B-A3B の abliterated 版（SC117。chibihamuntu の qwen38.service に QWEN4_ABLITERATED_INSTALL=1 のときだけ入る。issue 13）
+  home.file.".codex/qwen-local-qwen4-abliterated.config.toml".text = ''
+    model = "Qwen4-35B-A3B-abliterated-UD-Q6_K_XL"
+    model_provider = "qwen-local"
+    model_context_window = 131072
+    analytics.enabled = false
+    feedback.enabled = false
+
+    [tui]
+    status_line = ["model-name", "context-remaining", "context-window-size", "used-tokens", "current-dir"]
+
+    [otel]
+    exporter = "none"
+    metrics_exporter = "none"
+    trace_exporter = "none"
+    log_user_prompt = false
+
+    [model_providers.qwen-local]
+    name = "Qwen local (Ubuntu)"
+    base_url = "https://chibihamuntu.tailded45d.ts.net:8443/v1"
+    wire_api = "responses"
+    requires_openai_auth = false
+  '';
+
   # ===================
   # 環境変数
   # ===================

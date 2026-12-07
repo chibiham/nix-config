@@ -1,7 +1,7 @@
 # Ubuntu機ごとの設定（scripts用）
 
 `scripts/*-ubuntu.sh` は `scripts/lib/ubuntu-host.sh` を読み、ホスト名（`UBUNTU_HOST`、なければ `hostname -s`）と同じ名前の `<ホスト名>.env` をここから読む。
-ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` と `GPU_CLOCK_LOCK_MHZ` だけは空で、電力の上限もクロックの固定も入れない。`QWEN4_INSTALL` は `0` で、Qwen4-35B-A3B は入れない。`TAILSCALE_DNS_NAME` は空で、Qwen の Router に `--cors-origins` を付けない）。
+ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` と `GPU_CLOCK_LOCK_MHZ` だけは空で、電力の上限もクロックの固定も入れない。`QWEN4_INSTALL`・`QWEN4_ABLITERATED_INSTALL` は `0` で、Qwen4-35B-A3B もその abliterated 版も入れない。`TAILSCALE_DNS_NAME` は空で、Qwen の Router に `--cors-origins` を付けない）。
 
 Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/<ホスト名>.nix` に書く。ここは命令的なスクリプトの設定だけ。
 
@@ -71,8 +71,9 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 | `QWEN_INSTALL_27B` | `1` | install-qwen38 | Qwen3.8-27B（dense）を取得するか |
 | `QWEN_FLASH_N_CPU_MOE` など | 38 / 35 | install-qwen38 | Flash-Nextのエキスパートを置くRAMの層数 |
 | `QWEN4_INSTALL` | `0` | install-qwen38 | `1` なら Qwen4-35B-A3B（unsloth の UD-Q6_K_XL の 2 ファイルと mmproj、約 53GB。revision と sha256 を固定）を `~/models/qwen4-35b-a3b`（環境変数 `QWEN4_MODEL_DIR` で変えられる）に取り、`qwen38.service` の Router の preset に足す。そのとき、何も止める前に `llama-server --version` の `(build <数>`（1.1.1 は `version: 1.1.1 (build 12977, commit 1579b02)`）が 12969 以降かを見る（古ければ止まる。読めなければ注意を出して進む）。PR 33626（build 12969）が Qwen4-35B-A3B の語彙・chat template・parser を足したため。`0` なら何もしない（出力も書くファイルも前と同じ）。0・1 以外は止まる。chibihamuntu は `1`（実機ではまだ入れていない、2026-12-05）、dekahamuntu は `0`。docs/ubuntu-server.md の「Qwen4-35B-A3B」 |
-| `QWEN4_N_CPU_MOE` | `16` | install-qwen38 | Qwen4-35B-A3B の専門家を RAM に置く層の数（40 層中、0〜40 の整数。1 層 630MiB）。見積もりの値で、実機で詰める（14〜15 になる見込み）。`LLM_DUAL_CUDA_DEVICES` のあるホストで `QWEN4_INSTALL=1` にすると、束ねる preset にも同じ値で入る（別の値にはできない）。`QWEN4_INSTALL=1` のときだけ形を確かめる |
-| `QWEN4_MTP_DRAFT_N_MAX` | 空 | install-qwen38 | 空でなければ（1〜6）、Qwen4-35B-A3B の preset に `spec-type = draft-mtp`・`spec-draft-n-max = <値>`（MTP の投機的デコード）を足す。既定は使わない（VRAM を使い、専門家の一部が RAM にある形で速くなるかは計っていない） |
+| `QWEN4_N_CPU_MOE` | `16` | install-qwen38 | Qwen4-35B-A3B の専門家を RAM に置く層の数（40 層中、0〜40 の整数。1 層 630MiB）。見積もりの値で、実機で詰める（14〜15 になる見込み）。`LLM_DUAL_CUDA_DEVICES` のあるホストで `QWEN4_INSTALL=1` にすると、束ねる preset にも同じ値で入る（別の値にはできない）。`QWEN4_INSTALL` か `QWEN4_ABLITERATED_INSTALL` が `1` のときだけ形を確かめる。abliterated 版の節にも同じ値で入る |
+| `QWEN4_MTP_DRAFT_N_MAX` | 空 | install-qwen38 | 空でなければ（1〜6）、Qwen4-35B-A3B の preset に `spec-type = draft-mtp`・`spec-draft-n-max = <値>`（MTP の投機的デコード）を足す（abliterated 版の節にも同じ 2 行が入る）。既定は使わない（VRAM を使い、専門家の一部が RAM にある形で速くなるかは計っていない） |
+| `QWEN4_ABLITERATED_INSTALL` | `0` | install-qwen38 | `1` なら Qwen4-35B-A3B の abliterated 版（`SC117/Qwen4-35B-A3B-abliterated-UD-GGUF` の UD-Q6_K_XL。revision と sha256 を固定）を `QWEN4_MODEL_DIR` に足し、`qwen38.service` の Router の preset の Qwen4 の節の後ろに `[Qwen4-35B-A3B-abliterated-UD-Q6_K_XL]` を足す（issue 13）。取るのは本体の 1 つ目（30.45GB）だけで、2 つ目（n-gram の表）は Qwen4 の 2 つ目のハードリンク（ないホストでは SC117 から取る）、mmproj は Qwen4 と同じファイル。何も止める前に、すでにある 2 つ目・mmproj の sha256 を `sha256sum` で確かめ、合わなければ止まる（流すたびに。22GB で十数秒〜1,2 分）。`n-cpu-moe`・MTP は `QWEN4_N_CPU_MOE`・`QWEN4_MTP_DRAFT_N_MAX` を共有する。llama-server の版は `QWEN4_INSTALL` と同じく確かめる。`0` なら何もしない（出力も書くファイルも前と同じ）。0・1 以外は止まる（`--unit-only` でも）。chibihamuntu は `1`（実機ではまだ入れていない、2026-12-07）、dekahamuntu は `0`。docs/ubuntu-server.md の「Qwen4-35B-A3B」の「abliterated 版」 |
 
 `CUDA_VISIBLE_DEVICES` を書くときは、番号を `nvidia-smi` と揃えるため `CUDA_DEVICE_ORDER=PCI_BUS_ID` も書く。
 

@@ -2,6 +2,8 @@
 # Qwen3.8-27Bの通常版・Uncensored版とQwen3.8-Flash-Nextを取得し、切替可能なuser serviceを構成する。
 # ホストの設定で QWEN4_INSTALL=1（chibihamuntu）なら、Qwen4-35B-A3B（UD-Q6_K_XL と mmproj）も取得して
 # 同じ Router の preset に足す（issue 11）。0 のホストでは、Qwen4 を足す前と同じ動き（出力・書くファイル・流すコマンド）。
+# QWEN4_ABLITERATED_INSTALL=1（chibihamuntu）なら、Qwen4-35B-A3B の abliterated 版（SC117 の UD-Q6_K_XL）も同じ Router に足す（issue 13）。
+# 取るのは本体の 1 つ目だけで、2 つ目（n-gram の表）と mmproj は Qwen4 と同じもの（2 つ目はハードリンク）。0 のホストでは、足す前と同じ動き。
 #
 #   install-qwen38-ubuntu.sh                       Qwen・ComfyUI の停止、モデルの取得、chat template・preset・unit の書き出し、
 #                                                  enable・起動、Tailscale Serve の公開
@@ -76,6 +78,17 @@ QWEN4_ENGRAM_SHA256="537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db06
 QWEN4_VISION_FILE="mmproj-BF16.gguf"
 QWEN4_VISION_SHA256="db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"
 QWEN4_MIN_LLAMA_BUILD=12969
+# Qwen4-35B-A3B の abliterated 版（issue 13）。QWEN4_ABLITERATED_INSTALL=1 のときだけ使う。apache-2.0。
+# unsloth の UD-Q6_K_XL の 912 テンソルのうち 78（L8–L33）だけを差し替えたもの（ヘッダー・型は同じなので、chat template も GGUF のものでよい）。
+# 2 つ目（n-gram の表）と mmproj は unsloth のものと sha256 まで同じ（QWEN4_ENGRAM_SHA256・QWEN4_VISION_SHA256）。
+# llama.cpp は分割の 2 つ目を 1 つ目の名前から探すので、2 つ目は abliterated の名前で本体の隣に置く（Qwen4 の 2 つ目があればハードリンク）。
+# mmproj は Qwen4 と同じ mmproj-BF16.gguf を preset から指す（中身が同じなので名前を分けない）
+QWEN4_ABLITERATED_MODEL_REPO="SC117/Qwen4-35B-A3B-abliterated-UD-GGUF"
+QWEN4_ABLITERATED_MODEL_REVISION="d6cec190754f0c03e18b8e20bb48768f55ab6914"
+QWEN4_ABLITERATED_MODEL_NAME="Qwen4-35B-A3B-abliterated-$QWEN4_MODEL_QUANT"
+QWEN4_ABLITERATED_MODEL_FILE="$QWEN4_ABLITERATED_MODEL_NAME-00001-of-00002.gguf"
+QWEN4_ABLITERATED_MODEL_SHA256="408243acd4cf5ac1f1c9c41086cd64b32d96560347fd5c5685a4dc554497c53e"
+QWEN4_ABLITERATED_ENGRAM_FILE="$QWEN4_ABLITERATED_MODEL_NAME-00002-of-00002.gguf"
 QWEN4_MODEL_DIR="${QWEN4_MODEL_DIR:-$HOME/models/qwen4-35b-a3b}"
 MODEL_DIR="${QWEN_MODEL_DIR:-$HOME/models/qwen3.8-27b}"
 FLASH_MODEL_DIR="${QWEN_FLASH_MODEL_DIR:-$HOME/models/qwen3.8-flash-next}"
@@ -121,7 +134,12 @@ fi
 
 # --unit-only は何も取らず GPU も使わないので、取得用のコマンドとドライバは見ない
 if [[ "$unit_only" == 0 ]]; then
-  for command in aria2c llama-server nvidia-smi uv; do
+  required_commands=(aria2c llama-server nvidia-smi uv)
+  # sha256sum は abliterated 版の共通のファイルの確かめ（下の verify_sha256 の前もっての確かめ）だけに使う。0 のホストでは見ない
+  if [[ "$QWEN4_ABLITERATED_INSTALL" == 1 ]]; then
+    required_commands+=(sha256sum)
+  fi
+  for command in "${required_commands[@]}"; do
     if ! command -v "$command" >/dev/null; then
       echo "必要なコマンドがありません: $command" >&2
       echo "先にUbuntu用Home Manager設定を適用してください" >&2
@@ -140,12 +158,17 @@ fi
 comfy_extra_list="$(comfy_extra_instances)" || exit 1
 
 # Qwen4-35B-A3B の設定（QWEN4_*）。形が違えば、何も止めない・取らないうちに止まる。
-# QWEN4_N_CPU_MOE・QWEN4_MTP_DRAFT_N_MAX は QWEN4_INSTALL=1 のときだけ見る（使わないホストで止めない）
+# QWEN4_N_CPU_MOE・QWEN4_MTP_DRAFT_N_MAX と llama-server の版は、QWEN4_INSTALL か QWEN4_ABLITERATED_INSTALL が 1 のときだけ見る
+# （使わないホストで止めない。abliterated 版も同じ値・同じ版で動く）
 if [[ "$QWEN4_INSTALL" != 0 && "$QWEN4_INSTALL" != 1 ]]; then
   echo "QWEN4_INSTALL は 0 か 1 で書いてください: $QWEN4_INSTALL" >&2
   exit 1
 fi
-if [[ "$QWEN4_INSTALL" == 1 ]]; then
+if [[ "$QWEN4_ABLITERATED_INSTALL" != 0 && "$QWEN4_ABLITERATED_INSTALL" != 1 ]]; then
+  echo "QWEN4_ABLITERATED_INSTALL は 0 か 1 で書いてください: $QWEN4_ABLITERATED_INSTALL" >&2
+  exit 1
+fi
+if [[ "$QWEN4_INSTALL" == 1 || "$QWEN4_ABLITERATED_INSTALL" == 1 ]]; then
   if [[ ! "$QWEN4_N_CPU_MOE" =~ ^(0|[1-9][0-9]?)$ ]] || ((QWEN4_N_CPU_MOE > 40)); then
     echo "QWEN4_N_CPU_MOE は 0〜40 の整数（専門家を RAM に置く層の数。40 層中）で書いてください: $QWEN4_N_CPU_MOE" >&2
     exit 1
@@ -170,9 +193,64 @@ if [[ "$QWEN4_INSTALL" == 1 ]]; then
     elif ((qwen4_llama_build < QWEN4_MIN_LLAMA_BUILD)); then
       echo "llama-server の build $qwen4_llama_build は Qwen4-35B-A3B には古すぎます（build $QWEN4_MIN_LLAMA_BUILD 以降 = llama.cpp 1.1.1 が要る）" >&2
       echo "先に Home Manager の設定を適用してください: nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config#\$USER@$FLAKE_HOST" >&2
-      echo "（Qwen4 を入れずに流すなら QWEN4_INSTALL=0）" >&2
+      if [[ "$QWEN4_ABLITERATED_INSTALL" == 0 ]]; then
+        echo "（Qwen4 を入れずに流すなら QWEN4_INSTALL=0）" >&2
+      elif [[ "$QWEN4_INSTALL" == 1 ]]; then
+        echo "（Qwen4 を入れずに流すなら QWEN4_INSTALL=0 QWEN4_ABLITERATED_INSTALL=0）" >&2
+      else
+        echo "（Qwen4 の abliterated 版を入れずに流すなら QWEN4_ABLITERATED_INSTALL=0）" >&2
+      fi
       exit 1
     fi
+  fi
+fi
+
+# verify_sha256 <パス> <期待する sha256>: 合えば 0。合わない・読めなければ、期待と実際の値を出して 1
+verify_sha256() {
+  local path="$1" expected="$2" actual
+  actual="$(sha256sum "$path" 2>/dev/null)" || actual=""
+  actual="${actual%% *}"
+  if [[ "$actual" == "$expected" ]]; then
+    ok "$path の sha256 は合っています"
+    return 0
+  fi
+  echo "$path の sha256 が期待と違います" >&2
+  echo "  期待: $expected" >&2
+  echo "  実際: ${actual:-（読めませんでした）}" >&2
+  return 1
+}
+
+# abliterated 版が使う、すでにある共通のファイル（Qwen4 の 2 つ目、abliterated の名前の 2 つ目、mmproj）の sha256 を、
+# サービスを止める・何か取る・リンクを作るより前に確かめる。どれかが合わなければ、何も変えずに止まる。
+# download_model は置いてあるファイルを確かめずに飛ばすので、壊れた・別のファイルを abliterated 版に使わないよう、流すたびに確かめる
+# （印のファイルは作らない。2 つ目は 21.76GB あり、ディスクの速さによって十数秒〜1,2 分かかる）。
+# abliterated の名前の 2 つ目が Qwen4 の 2 つ目と同じファイル（ハードリンク）なら 1 回だけ読む。
+# --unit-only は何も取らず preset も書かないので確かめない
+if [[ "$unit_only" == 0 && "$QWEN4_ABLITERATED_INSTALL" == 1 ]]; then
+  qwen4_engram="$QWEN4_MODEL_DIR/$QWEN4_ENGRAM_FILE"
+  qwen4_ab_engram="$QWEN4_MODEL_DIR/$QWEN4_ABLITERATED_ENGRAM_FILE"
+  qwen4_vision="$QWEN4_MODEL_DIR/$QWEN4_VISION_FILE"
+  qwen4_check=()
+  if [[ -e "$qwen4_engram" ]]; then
+    qwen4_check+=("$qwen4_engram" "$QWEN4_ENGRAM_SHA256")
+  fi
+  if [[ -e "$qwen4_ab_engram" ]] && ! [[ -e "$qwen4_engram" && "$qwen4_ab_engram" -ef "$qwen4_engram" ]]; then
+    qwen4_check+=("$qwen4_ab_engram" "$QWEN4_ENGRAM_SHA256")
+  fi
+  if [[ -e "$qwen4_vision" ]]; then
+    qwen4_check+=("$qwen4_vision" "$QWEN4_VISION_SHA256")
+  fi
+  if ((${#qwen4_check[@]} > 0)); then
+    step "Qwen4-35B-A3B abliterated: すでにある共通のファイル（n-gramの表・Vision Projector）のsha256を確かめる（22GBで十数秒〜1,2分）"
+    for ((i = 0; i < ${#qwen4_check[@]}; i += 2)); do
+      if ! verify_sha256 "${qwen4_check[$i]}" "${qwen4_check[$((i + 1))]}"; then
+        if [[ "${qwen4_check[$i]}" == "$qwen4_engram" && -e "$qwen4_ab_engram" && "$qwen4_ab_engram" -ef "$qwen4_engram" ]]; then
+          echo "$qwen4_ab_engram は同じファイル（ハードリンク）です。消すなら両方の名前を消します" >&2
+        fi
+        echo "何も変えずに止めます。壊れているか別のファイルです。消してから流し直してください（要るものは取り直します）: rm ${qwen4_check[$i]}" >&2
+        exit 1
+      fi
+    done
   fi
 fi
 
@@ -568,6 +646,38 @@ if [[ "$QWEN4_INSTALL" == 1 ]]; then
   download_model "$QWEN4_MODEL_REPO" "$QWEN4_MODEL_REVISION" "$QWEN4_VISION_FILE" "$QWEN4_VISION_FILE" "$QWEN4_MODEL_DIR" "$QWEN4_VISION_SHA256"
 fi
 
+if [[ "$QWEN4_ABLITERATED_INSTALL" == 1 ]]; then
+  step "Qwen4-35B-A3B abliterated $QWEN4_MODEL_QUANT（本体。n-gramの表とVision ProjectorはQwen4と同じもの）を取得（約30.5GB、sha256を確かめる）"
+  mkdir -p "$QWEN4_MODEL_DIR"
+  download_model "$QWEN4_ABLITERATED_MODEL_REPO" "$QWEN4_ABLITERATED_MODEL_REVISION" "$QWEN4_MODEL_QUANT/$QWEN4_ABLITERATED_MODEL_FILE" \
+    "$QWEN4_ABLITERATED_MODEL_FILE" "$QWEN4_MODEL_DIR" "$QWEN4_ABLITERATED_MODEL_SHA256"
+  # 2 つ目（n-gram の表）: Qwen4 の 2 つ目があれば取らずに、abliterated の名前のハードリンクを作る（QWEN4_INSTALL=1 なら上の段が置いている）。
+  # 同じファイルシステムの中なので ln は失敗しない見込み。失敗したら止まる（21.76GB をコピーに落とさない）。
+  # すでに abliterated の名前があれば作り直さない（sha256 は上の前もっての確かめで見た）。
+  # Qwen4 の 2 つ目がないとき（QWEN4_INSTALL=0 のホスト）だけ、SC117 から abliterated の名前で取る
+  qwen4_engram="$QWEN4_MODEL_DIR/$QWEN4_ENGRAM_FILE"
+  qwen4_ab_engram="$QWEN4_MODEL_DIR/$QWEN4_ABLITERATED_ENGRAM_FILE"
+  if [[ -e "$qwen4_engram" ]]; then
+    if [[ "$qwen4_ab_engram" -ef "$qwen4_engram" ]]; then
+      ok "$qwen4_ab_engram は $QWEN4_ENGRAM_FILE と同じファイル（ハードリンク）です"
+    elif [[ -e "$qwen4_ab_engram" ]]; then
+      warn "$qwen4_ab_engram は $QWEN4_ENGRAM_FILE と中身が同じ別のファイルです（21.76GB を 2 重に持っています）。使えますが、空けるなら rm $qwen4_ab_engram して流し直すとハードリンクにします"
+    else
+      if ! ln "$qwen4_engram" "$qwen4_ab_engram"; then
+        echo "$qwen4_ab_engram のハードリンクを作れませんでした（ln $qwen4_engram $qwen4_ab_engram）。取り直さずに止めます" >&2
+        exit 1
+      fi
+      ok "$qwen4_ab_engram を $QWEN4_ENGRAM_FILE のハードリンクにしました（取得しない）"
+    fi
+  else
+    download_model "$QWEN4_ABLITERATED_MODEL_REPO" "$QWEN4_ABLITERATED_MODEL_REVISION" "$QWEN4_MODEL_QUANT/$QWEN4_ABLITERATED_ENGRAM_FILE" \
+      "$QWEN4_ABLITERATED_ENGRAM_FILE" "$QWEN4_MODEL_DIR" "$QWEN4_ENGRAM_SHA256"
+  fi
+  # mmproj: Qwen4 と同じファイルを使う。なければ（QWEN4_INSTALL=0 のホスト）SC117 から取る
+  download_model "$QWEN4_ABLITERATED_MODEL_REPO" "$QWEN4_ABLITERATED_MODEL_REVISION" "$QWEN4_VISION_FILE" "$QWEN4_VISION_FILE" \
+    "$QWEN4_MODEL_DIR" "$QWEN4_VISION_SHA256"
+fi
+
 step "Router model presets"
 mkdir -p "$PRESET_DIR"
 
@@ -642,10 +752,22 @@ EOF
     # MTP（QWEN4_MTP_DRAFT_N_MAX）は既定で切: 出力の質は変わらないが VRAM を使い（MTP の層 873MiB と draft の KV 約 320MiB と計算用。専門家 2〜3 層ぶんの見積もり）、
     # unsloth の約 1.3 倍は全部を GPU に置いたときの値。ここでは専門家の約 4 割が RAM にあり、速くなるかは実機で計るまで分からない
     if [[ "$QWEN4_INSTALL" == 1 ]]; then
-      cat <<EOF
+      qwen4_preset_section "$QWEN4_MODEL_NAME" "$QWEN4_MODEL_FILE"
+    fi
+    # abliterated 版（QWEN4_ABLITERATED_INSTALL=1 のときだけ。issue 13）。model のほかは Qwen4 の節と同じ（同じ関数で書く）。
+    # mmproj も Qwen4 と同じファイル。n-cpu-moe・MTP は Qwen4 の値を共有する。chat template は GGUF のもの（ヘッダーは unsloth と同じ）
+    if [[ "$QWEN4_ABLITERATED_INSTALL" == 1 ]]; then
+      qwen4_preset_section "$QWEN4_ABLITERATED_MODEL_NAME" "$QWEN4_ABLITERATED_MODEL_FILE"
+    fi
+  } > "$output"
+}
 
-[$QWEN4_MODEL_NAME]
-model = $QWEN4_MODEL_DIR/$QWEN4_MODEL_FILE
+# qwen4_preset_section <節の名前> <本体の 1 つ目のファイル名>: Qwen4-35B-A3B（と abliterated 版）の preset の節を、頭の空行から書く
+qwen4_preset_section() {
+  cat <<EOF
+
+[$1]
+model = $QWEN4_MODEL_DIR/$2
 mmproj = $QWEN4_MODEL_DIR/$QWEN4_VISION_FILE
 override-tensor = per_layer_token_embd=CPU
 n-cpu-moe = $QWEN4_N_CPU_MOE
@@ -654,11 +776,9 @@ top-p = 0.95
 top-k = 20
 min-p = 0.0
 EOF
-      if [[ -n "$QWEN4_MTP_DRAFT_N_MAX" ]]; then
-        printf 'spec-type = draft-mtp\nspec-draft-n-max = %s\n' "$QWEN4_MTP_DRAFT_N_MAX"
-      fi
-    fi
-  } > "$output"
+  if [[ -n "$QWEN4_MTP_DRAFT_N_MAX" ]]; then
+    printf 'spec-type = draft-mtp\nspec-draft-n-max = %s\n' "$QWEN4_MTP_DRAFT_N_MAX"
+  fi
 }
 write_presets "$PRESET_FILE" "$FLASH_N_CPU_MOE" "$FLASH_UNCENSORED_N_CPU_MOE"
 if [[ -n "$LLM_DUAL_CUDA_DEVICES" ]]; then
@@ -697,4 +817,7 @@ echo "ComfyUIへ切替: ai-mode comfy"
 echo "ログ: journalctl --user -u qwen38 -f"
 if [[ "$QWEN4_INSTALL" == 1 ]]; then
   echo "Qwen4-35B-A3B: Web UIのモデル一覧で $QWEN4_MODEL_NAME を選ぶ（codex -p qwen-local-qwen4）。確かめ方は docs/ubuntu-server.md"
+fi
+if [[ "$QWEN4_ABLITERATED_INSTALL" == 1 ]]; then
+  echo "Qwen4-35B-A3B abliterated: Web UIのモデル一覧で $QWEN4_ABLITERATED_MODEL_NAME を選ぶ（codex -p qwen-local-qwen4-abliterated）。確かめ方は docs/ubuntu-server.md"
 fi

@@ -4,6 +4,7 @@
   python3 -m unittest -v tests/test_qwen4_install.py
 
 変更の前と比べるテストは tests/test_comfyui_instances.py の SameAsBeforeTests（BASE_REPO を渡したとき）にある。
+abliterated 版（QWEN4_ABLITERATED_INSTALL。issue 13）は切って流す（chibihamuntu の env は 1）。abliterated 版は tests/test_qwen4_abliterated_install.py。
 macOS の bash 3.2 でも流れる（TEST_BASH で別の bash を選べる）。
 """
 
@@ -57,6 +58,9 @@ OLD_VERSION = "version: 0.6.0 (build 11429, commit d812350)\nbuilt with GNU 14.3
 
 
 class Qwen4Base(unittest.TestCase):
+    # 流すときに足す環境変数（呼び出しの env が勝つ）。ここでは abliterated 版を切り、Qwen4 だけの形（issue 11 のまま）を確かめる
+    default_env = {"QWEN4_ABLITERATED_INSTALL": "0"}
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.sb = self.sandbox("a")
@@ -72,7 +76,7 @@ class Qwen4Base(unittest.TestCase):
         return sb
 
     def run_qwen(self, sb=None, host="chibihamuntu", env=None):
-        return (sb or self.sb).run("install-qwen38-ubuntu.sh", host=host, env=env)
+        return (sb or self.sb).run("install-qwen38-ubuntu.sh", host=host, env={**self.default_env, **(env or {})})
 
     def preset(self, sb=None, name="qwen38-models.ini"):
         sb = sb or self.sb

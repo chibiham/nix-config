@@ -152,10 +152,29 @@ FAKE_UV = FAKE_LOG + r'''if sys.argv[1:3] == ["pip", "freeze"]:
     print("torch==2.13.0+cu130")
 '''
 
+# --checksum=sha-256=<値> が付いていれば、取ったファイルに「sha256:<値>」と書く（にせの sha256sum がその値を返す）。
+# なければ、これまでどおり「x」
 FAKE_ARIA2C = FAKE_LOG + r'''d = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--dir="))
 o = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--out="))
+c = [a.split("=", 2)[2] for a in sys.argv if a.startswith("--checksum=sha-256=")]
 os.makedirs(d, exist_ok=True)
-open(os.path.join(d, o), "w").write("x")
+open(os.path.join(d, o), "w").write("sha256:" + c[0] if c else "x")
+'''
+
+# sha256sum のまね: 中身が「sha256:<値>」ならその値（にせの aria2c が取ったファイル・テストが置いたファイル）、
+# ほかは中身の本当の sha256 を出す。ないファイルは失敗
+FAKE_SHA256SUM = FAKE_LOG + r'''import hashlib
+rc = 0
+for p in sys.argv[1:]:
+    try:
+        data = open(p, "rb").read()
+    except OSError as e:
+        print("sha256sum: %s: %s" % (p, e.strerror), file=sys.stderr)
+        rc = 1
+        continue
+    h = data[7:].decode().strip() if data.startswith(b"sha256:") else hashlib.sha256(data).hexdigest()
+    print("%s  %s" % (h, p))
+sys.exit(rc)
 '''
 
 FAKE_UVX = FAKE_LOG + r'''print("{{ fake template }}")
@@ -172,6 +191,11 @@ def cors_line(host, port=8443):
     """install-qwen38-ubuntu.sh が unit に足す --cors-origins の行（issue 12）"""
     suffix = "" if port == 443 else f":{port}"
     return f"  --cors-origins https://{host}.tailded45d.ts.net{suffix} \\"
+
+
+def base_script_has(text):
+    """BASE_REPO の install-qwen38-ubuntu.sh に text があるか（BASE_REPO がどの変更の後かを見る）"""
+    return bool(BASE_REPO) and text in (Path(BASE_REPO) / "scripts/install-qwen38-ubuntu.sh").read_text()
 
 
 def added_and_removed_lines(old, new):
@@ -203,6 +227,8 @@ class Sandbox:
             "sudo": FAKE_LOG,
             "uv": FAKE_UV,
             "aria2c": FAKE_ARIA2C,
+            # install-qwen38-ubuntu.sh の abliterated 版（QWEN4_ABLITERATED_INSTALL=1）の共通のファイルの確かめ
+            "sha256sum": FAKE_SHA256SUM,
             "uvx": FAKE_UVX,
             "llama-server": FAKE_LOG,
             # 本物の tailscale を呼ばない（install-qwen38-ubuntu.sh の最後の段が、テストを流す機械の Serve を書き換えてしまう）。
@@ -664,12 +690,27 @@ class SameAsBeforeTests(unittest.TestCase):
         self.assertEqual(rc, 1)
 
     def test_qwen_same(self):
-        # chibihamuntu は qwen38.service だけ（束ねる unit はない）。Qwen4-35B-A3B（issue 11）を切った形（QWEN4_INSTALL=0）で比べる。
-        # Qwen4 を入れる既定の形は test_qwen_chibihamuntu_differs_only_by_qwen4
-        # unit は --cors-origins の 1 行（issue 12）が足されるだけ（設定ファイルのないホストでは足さない）
-        for host, env, added in (("chibihamuntu", {"QWEN4_INSTALL": "0"}, cors_line("chibihamuntu")),
-                                 ("nohost-test", None, None), ("dekahamuntu", None, cors_line("dekahamuntu"))):
-            with self.subTest(host=host):
+        # chibihamuntu は qwen38.service だけ（束ねる unit はない）。Qwen4-35B-A3B（issue 11）と abliterated 版（issue 13）を切った形
+        # （QWEN4_INSTALL=0・QWEN4_ABLITERATED_INSTALL=0）で比べる。Qwen4 を入れる既定の形は test_qwen_chibihamuntu_differs_only_by_qwen4、
+        # abliterated 版を入れる既定の形は tests/test_qwen4_abliterated_install.py の SameAsBeforeTests。
+        # BASE_REPO が --cors-origins（issue 12）を足す前なら、unit はその 1 行が足されるだけ（設定ファイルのないホストでは足さない）。
+        # 足した後なら、unit も同じ。Qwen4 を足した後なら、chibihamuntu で Qwen4 だけを入れる形（abliterated 版は 0）も比べる
+        base_has_cors = base_script_has("cors_origin()")
+        cases = [("chibihamuntu", {"QWEN4_INSTALL": "0", "QWEN4_ABLITERATED_INSTALL": "0"},
+                  None if base_has_cors else cors_line("chibihamuntu")),
+                 ("nohost-test", None, None),
+                 ("dekahamuntu", None, None if base_has_cors else cors_line("dekahamuntu"))]
+        if base_has_cors and base_script_has("QWEN4_INSTALL"):
+            cases.append(("chibihamuntu", {"QWEN4_ABLITERATED_INSTALL": "0"}, None))
+        for host, env, added in cases:
+            with self.subTest(host=host, env=env):
+                if env and "QWEN4_INSTALL" not in env:
+                    # Qwen4 を入れる形（出力に Qwen4 が出るのは前と同じ。にせの llama-server は版を出さないので、
+                    # 「build を読めませんでした」の注意も両方に出る）
+                    rc, out, err, _units, _calls = self.assert_same_run("install-qwen38-ubuntu.sh", host=host, env=env)
+                    self.assertEqual(rc, 0, out + err)
+                    self.assertNotIn("abliterated", out + err)
+                    continue
                 rc, out, err, units, _calls = self.assert_same_run("install-qwen38-ubuntu.sh", host=host, env=env,
                                                                    added_line=added)
                 self.assertEqual(rc, 0, out + err)

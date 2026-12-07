@@ -1144,6 +1144,45 @@ journalctl -k --since '1 hour ago' | grep -i xid
 #### 外し方
 
 `hosts/ubuntu/chibihamuntu.env` の `QWEN4_INSTALL` を `0` にして（一度だけなら `QWEN4_INSTALL=0` を付けて）`install-qwen38-ubuntu.sh` を流す。preset から Qwen4 の節が消える。ファイルは消さないので、53GB を空けるなら `rm -r ~/models/qwen4-35b-a3b` を手で流す。
+下の abliterated 版も入れているなら、同じ置き場にあるので `rm -r` はしない（abliterated 版が 2 つ目と mmproj を使う）。Qwen4 だけを外すなら、消してよいのは `Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf` だけ。
+
+#### abliterated 版（chibihamuntu。issue 13）
+
+Qwen4-35B-A3B の abliterated 版（`SC117/Qwen4-35B-A3B-abliterated-UD-GGUF` の UD-Q6_K_XL、apache-2.0）を、同じ Router に 2 つ目の Qwen4 として足す。unsloth の UD-Q6_K_XL の 912 テンソルのうち 78（L8–L33）だけを差し替えたもので、GGUF のヘッダー・型は同じ。chat template も GGUF のものを使う。
+
+- 入れるかはホストの設定の `QWEN4_ABLITERATED_INSTALL` で決まる: chibihamuntu の env は `1`、dekahamuntu の env と設定ファイルのないホストは `0`（0 のホストでは、スクリプトの動きは前と同じ）。0・1 以外は、何も止めずに止まる（`--unit-only` でも）
+- 取るもの（revision `d6cec190…` に固定、sha256 を確かめる）は本体の 1 つ目 `Qwen4-35B-A3B-abliterated-UD-Q6_K_XL-00001-of-00002.gguf`（30.45GB）だけ。2 つ目（n-gram の表）と `mmproj-BF16.gguf` は unsloth のものと sha256 まで同じなので取らない。増えるのは約 30.5GB
+- llama.cpp は分割の 2 つ目を 1 つ目の名前から探すので、2 つ目は abliterated の名前（`Qwen4-35B-A3B-abliterated-UD-Q6_K_XL-00002-of-00002.gguf`）で同じ置き場（`~/models/qwen4-35b-a3b/`）に置く。Qwen4 の 2 つ目があれば、それのハードリンク（`ln`）にする（コピーしない。`ln` が失敗すればスクリプトは止まる）。Qwen4 の 2 つ目がないホスト（`QWEN4_INSTALL=0`）でだけ、SC117 から abliterated の名前で取る。mmproj は Qwen4 の `mmproj-BF16.gguf` を preset からそのまま指す（ないホストでは SC117 から取る）
+- 前もっての確かめ: サービスを止める・何か取る・リンクを作るより前に、すでにある共通のファイル（Qwen4 の 2 つ目、abliterated の名前の 2 つ目（Qwen4 の 2 つ目と同じファイルなら 1 回だけ）、mmproj）の sha256 を `sha256sum` で確かめる。合わなければ、どのファイルか・期待と実際の値を出して、何も変えずに止まる（そのファイルを消して流し直すと、要るものは取り直す）。印のファイルは作らず、流すたびに確かめる。2 つ目は 21.76GB あるので、ディスクの速さによって十数秒〜1,2 分かかる
+- 流し直しても何も取り直さない（aria2c を呼ばない）。ハードリンクも作り直さない。abliterated の名前の 2 つ目が Qwen4 の 2 つ目と別のファイルで置いてある（2 重に持っている）ときは、sha256 を確かめて使い、注意を出す（空けるなら abliterated の名前のほうを消して流し直すと、ハードリンクにする）
+- llama.cpp の版（build 12969 以降）の確かめは Qwen4 と同じ（`QWEN4_INSTALL` か `QWEN4_ABLITERATED_INSTALL` のどちらかが 1 なら見る）
+- preset の節（`[Qwen4-35B-A3B-abliterated-UD-Q6_K_XL]`）は Qwen4 の節のすぐ後ろに入る。model のほかは Qwen4 の節と同じ鍵・同じ値（同じ関数で書く）。`n-cpu-moe`（`QWEN4_N_CPU_MOE`）と MTP（`QWEN4_MTP_DRAFT_N_MAX`）は Qwen4 と共有し、別の値にはできない。束ねる preset のあるホストでは、そちらにも入る
+- `--unit-only` は確かめも取得もしない（preset も書かない）。unit（`--cors-origins` を含む）は abliterated 版で変わらない
+
+入れ方（本人が流す。Qwen4 を入れたあとなら、上の 1〜3 は済んでいる）:
+
+```bash
+cd ~/.config/nix-config && git pull
+df -h ~/models    # 約 30.5GB 要る
+~/.config/nix-config/scripts/install-qwen38-ubuntu.sh
+ls -li ~/models/qwen4-35b-a3b/   # 2 つの 00002 の inode（左の数）が同じで、リンクの数が 2 であること
+```
+
+- Qwen4 とまとめて初めて入れるときは、Qwen4 の段が 2 つ目と mmproj を取って（sha256 を確かめて）から、abliterated の段がリンクする。合わせて約 83.6GB
+
+選び方:
+
+- Router の Web UI（`https://chibihamuntu.tailded45d.ts.net:8443`）のモデルの一覧で `Qwen4-35B-A3B-abliterated-UD-Q6_K_XL` を選ぶ（`--models-max 1` なので、前のモデルは降ろされる）
+- Codex: `codex -p qwen-local-qwen4-abliterated`（`~/.codex/qwen-local-qwen4-abliterated.config.toml`、Home Manager が配る。128K ctx）
+- API: `http://127.0.0.1:8080/v1`（tailnet からは 8443）で `"model": "Qwen4-35B-A3B-abliterated-UD-Q6_K_XL"`
+- Pi・Qwen Code・omp の一覧には足していない（元の Qwen4 と同じ扱い）
+- 確かめ方は上の「確かめ方」の `M=` を `Qwen4-35B-A3B-abliterated-UD-Q6_K_XL` にする
+
+外し方: `hosts/ubuntu/chibihamuntu.env` の `QWEN4_ABLITERATED_INSTALL` を `0` にして（一度だけなら `QWEN4_ABLITERATED_INSTALL=0` を付けて）`install-qwen38-ubuntu.sh` を流す。preset から abliterated の節が消える。ファイルは消さないので、空けるなら次の 2 つを手で消す。元の 2 つ目（`Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf`）と `mmproj-BF16.gguf` は Qwen4 が使うので消さない。abliterated の名前の 2 つ目はハードリンクなので、消しても元は残る（空くのは本体の約 30.5GB）。
+
+```bash
+rm ~/models/qwen4-35b-a3b/Qwen4-35B-A3B-abliterated-UD-Q6_K_XL-0000{1,2}-of-00002.gguf
+```
 
 #### dekahamuntu
 

@@ -20,7 +20,9 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_comfyui_instances import BASE_REPO, REPO, Sandbox, added_and_removed_lines, cors_line  # noqa: E402
+from test_comfyui_instances import (  # noqa: E402
+    BASE_REPO, REPO, Sandbox, added_and_removed_lines, base_script_has, cors_line,
+)
 from test_qwen4_install import FAKE_LLAMA_SERVER, NEW_VERSION  # noqa: E402
 
 SCRIPT = "install-qwen38-ubuntu.sh"
@@ -169,7 +171,8 @@ class EnvFileWithoutValueTests(Base):
         expected = real.replace(cors_line("chibihamuntu") + "\n", "")
         self.assertNotEqual(expected, real)
         base_unit = None
-        if BASE_REPO:
+        # BASE_REPO が --cors-origins を足す前のときだけ、前の unit と比べる（足した後なら、前の unit にも行がある）
+        if BASE_REPO and not base_script_has("cors_origin()"):
             base = make_sandbox(Path(self.tmp.name) / "base", Path(BASE_REPO))
             self.install(sb=base)
             base_unit = base.unit("qwen38.service")
@@ -430,13 +433,18 @@ class UnitOnlyDekahamuntuTests(UnitOnlyTests):
 class SameAsBeforeTests(unittest.TestCase):
     """変更の前と比べる: unit は --cors-origins の 1 行だけ足され、ほかは同じ"""
 
+    def setUp(self):
+        if base_script_has("cors_origin()"):
+            self.skipTest("BASE_REPO は --cors-origins を足した後（issue 12 の前と比べるテスト。後との比べは test_qwen4_abliterated_install.py）")
+
     def run_both(self, host):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         out = []
         for name, repo in (("new", REPO), ("old", Path(BASE_REPO))):
             sb = make_sandbox(Path(tmp.name) / name, repo)
-            r = sb.run(SCRIPT, host=host)
+            # abliterated 版（issue 13）は切って比べる（前のスクリプトはこの変数を読まない）
+            r = sb.run(SCRIPT, host=host, env={"QWEN4_ABLITERATED_INSTALL": "0"})
             units = {p.name: sb.unit(p.name) for p in sorted(sb.units.iterdir())}
             presets = {p.name: p.read_text().replace(str(sb.home), "<HOME>")
                        for p in sorted((sb.home / ".config/llama.cpp").iterdir())}

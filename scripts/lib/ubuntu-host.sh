@@ -4,7 +4,7 @@
 # ホスト名は UBUNTU_HOST（なければ `hostname -s`）で決め、
 # hosts/ubuntu/<ホスト名>.env があれば読む。変数の意味は hosts/ubuntu/README.md。
 #
-# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ と TAILSCALE_DNS_NAME だけは空、QWEN4_INSTALL は 0。下のコメント）。
+# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ と TAILSCALE_DNS_NAME だけは空、QWEN4_INSTALL・QWEN4_ABLITERATED_INSTALL は 0。下のコメント）。
 # hosts/ubuntu/ にファイルがないホストでも、これまでどおりに動く。
 # 呼び出し側の環境変数で個別に上書きできる（例: COMFY_CUDA_DEVICES=1 install-comfyui-ubuntu.sh）。
 
@@ -134,6 +134,9 @@ unset _ubuntu_host_repo
 : "${QWEN4_N_CPU_MOE:=16}"
 # Qwen4-35B-A3B の MTP の投機的デコード（spec-draft-n-max、1〜6）。空なら使わない（既定）
 : "${QWEN4_MTP_DRAFT_N_MAX:=}"
+# Qwen4-35B-A3B の abliterated 版（SC117 の UD-Q6_K_XL）を取得して同じ Router に足すか（issue 13）。
+# n-cpu-moe・MTP は Qwen4 の値（QWEN4_N_CPU_MOE・QWEN4_MTP_DRAFT_N_MAX）を共有する。既定は 0。chibihamuntu の env だけが 1
+: "${QWEN4_ABLITERATED_INSTALL:=0}"
 # Applioを排他にするunit
 : "${APPLIO_CONFLICTS:=comfyui.service qwen38.service}"
 

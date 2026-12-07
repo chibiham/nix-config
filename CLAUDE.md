@@ -57,7 +57,7 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
     ├── install-minimax-h3-image-ubuntu.sh # MiniMax H3 Imageの重み（revision・sha256固定。GGUF版はComfyUI-GGUFも）
     ├── civitai-download.sh # Civitaiモデル取得（linux.nixがコマンド化）
     ├── install-qwen38-mac-mini.sh # Mac mini用Qwen3.8モデル取得
-    ├── install-qwen38-ubuntu.sh # Qwen3.8モデル・Router user service（QWEN4_INSTALL=1 のホスト（chibihamuntu）は Qwen4-35B-A3B も。issue 11。unit に --cors-origins https://<TAILSCALE_DNS_NAME>:8443 を付ける（空なら付けない。issue 12）。--unit-only は止めず・取らずに unit だけ書き直し、動いている Router だけ起こし直す（モデル・キュー・学習を確かめる。--force で飛ばす））
+    ├── install-qwen38-ubuntu.sh # Qwen3.8モデル・Router user service（QWEN4_INSTALL=1 のホスト（chibihamuntu）は Qwen4-35B-A3B も。issue 11。QWEN4_ABLITERATED_INSTALL=1（chibihamuntu）はその abliterated 版も（本体の 1 つ目だけ取り、2 つ目は Qwen4 のハードリンク、mmproj は共有。止める前に共通のファイルの sha256 を確かめる。issue 13）。unit に --cors-origins https://<TAILSCALE_DNS_NAME>:8443 を付ける（空なら付けない。issue 12）。--unit-only は止めず・取らずに unit だけ書き直し、動いている Router だけ起こし直す（モデル・キュー・学習を確かめる。--force で飛ばす））
     ├── configure-comfyui-tailscale-serve.sh # tailnet内だけにHTTPS公開
     ├── install-vcclient-mac.sh # VCClient（Macローカルのリアルタイム音声変換）
     └── macos-defaults.sh  # macOSシステム設定（sudo必要、冪等）
@@ -187,7 +187,7 @@ Ubuntu機で手で行うもの:
   証明書等は `~/.safe-chain/` に初回実行時に作られる。確認は `npm safe-chain-verify`
 - シークレット管理: 1password-cli + update-secretsコマンド
 - その他: htop, tree, curl, wget, awscli, terraform, flyctl, cloudflared
-- Linux AI推論: CUDA対応llama.cpp + ai-mode（モデル取得は明示スクリプト）。chibihamuntu の Router には Qwen4-35B-A3B（UD-Q6_K_XL、`QWEN4_INSTALL=1`）も足す（issue 11。手順は `docs/ubuntu-server.md` の「Qwen4-35B-A3B」）
+- Linux AI推論: CUDA対応llama.cpp + ai-mode（モデル取得は明示スクリプト）。chibihamuntu の Router には Qwen4-35B-A3B（UD-Q6_K_XL、`QWEN4_INSTALL=1`）も足す（issue 11。手順は `docs/ubuntu-server.md` の「Qwen4-35B-A3B」）。その abliterated 版（SC117 の UD-Q6_K_XL、`QWEN4_ABLITERATED_INSTALL=1`、`codex -p qwen-local-qwen4-abliterated`）も足す（issue 13。n-cpu-moe・MTP は Qwen4 と共有）
 - ai-modeの排他対象: qwen38 / comfyui / applio。3090の24GBを取り合うため、applioはunitの `Conflicts=` で同時起動を禁止している。
   qwen38（Router）はモデル未ロードならVRAMを使わないのでComfyUIと同時に動かし、VRAMの受け渡しはComfyUIノードと `ai-mode` が行う。
   以上はchibihamuntu（3090 1枚）の話。dekahamuntu（5060 Ti 16GB ×2）は既定が `ai-mode split`（GPU 0 = ComfyUI、GPU 1 = qwen38 を常駐）で、2枚を束ねるときだけ `ai-mode llm-dual`（qwen38-dual。ComfyUI・qwen38と排他）に切り替える。GPU 1 には 2 つ目の ComfyUI（comfyui-gpu1、8189。art-studio が 2 つへ振り分ける。chibiham-ai の issue 96、2026-11-27（日本時間）に実機へ入れた）も置き、split・image-dual が起こし、llm-dual・stop が止める。MiniMax H3 Image のテキストエンコーダーは `Select CLIP Device`（gpu:1）で GPU 1 で計算するが VRAM には常駐しない（重みはRAM）。Qwen のモデルが GPU 1 に載っているとその計算が OutOfMemoryError になるので、`ai-mode image-dual` で Qwen のモデルを降ろす（Router の unload は頼むだけなので、status が `unloaded` になるまで待ってから戻り、確かめられなければ失敗で終わる。600秒の放置でも降りる）。`ai-mode split` は ComfyUI のモデルを降ろして RAM を Qwen に空ける
