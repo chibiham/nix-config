@@ -2,11 +2,24 @@
 # Qwen3.8-27Bの通常版・Uncensored版とQwen3.8-Flash-Nextを取得し、切替可能なuser serviceを構成する。
 # ホストの設定で QWEN4_INSTALL=1（chibihamuntu）なら、Qwen4-35B-A3B（UD-Q6_K_XL と mmproj）も取得して
 # 同じ Router の preset に足す（issue 11）。0 のホストでは、Qwen4 を足す前と同じ動き（出力・書くファイル・流すコマンド）。
+#
+#   install-qwen38-ubuntu.sh                       Qwen・ComfyUI の停止、モデルの取得、chat template・preset・unit の書き出し、
+#                                                  enable・起動、Tailscale Serve の公開
+#   install-qwen38-ubuntu.sh --unit-only [--force]
+#       unit（qwen38.service と、LLM_DUAL_CUDA_DEVICES のあるホストでは qwen38-dual.service）の書き直しだけ。導入済みのホストに使う。
+#       止める・取る・preset を書く・Tailscale Serve・enable はしない。unit が同じなら何もしない。違えば差を出し、
+#       Router にモデルが載っていない・ComfyUI のキューが空・LoRA 学習が動いていないことを確かめてから（--force で飛ばす）書き、
+#       daemon-reload と、書いた unit のうち動いているものだけの try-restart をして、Router が応答するまで待つ。
+#
+# ホストの設定に TAILSCALE_DNS_NAME があれば、unit に --cors-origins https://<TAILSCALE_DNS_NAME>:<8443> を付ける（issue 12。下のコメント）。
 set -euo pipefail
 
 # ホストごとの設定（GPUの割り当て、束ねるunit、取得するモデル、n-cpu-moe）
 # shellcheck source=lib/ubuntu-host.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/ubuntu-host.sh"
+# ComfyUI のキューの確かめ（--unit-only）
+# shellcheck source=lib/comfyui.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/comfyui.sh"
 
 MODEL_REPO="unsloth/Qwen3.8-27B-GGUF"
 MODEL_REVISION="4ca720788d1e01f1bff70c033e0d0028fd02e502"
@@ -82,22 +95,44 @@ step() { printf '\n\033[1;36m==> %s\033[0m\n' "$1"; }
 ok()   { printf '\033[1;32m✓ %s\033[0m\n' "$1"; }
 warn() { printf '\033[1;33m⚠ %s\033[0m\n' "$1" >&2; }
 
+usage() {
+  echo "usage: install-qwen38-ubuntu.sh [--unit-only [--force]]" >&2
+  exit 2
+}
+
+unit_only=0
+force=0
+while (($# > 0)); do
+  case "$1" in
+    --unit-only) unit_only=1; shift ;;
+    --force) force=1; shift ;;
+    *) usage ;;
+  esac
+done
+if [[ "$force" == 1 && "$unit_only" == 0 ]]; then
+  echo "--force は --unit-only と一緒に使います" >&2
+  exit 2
+fi
+
 if [[ "$(uname -s)" != "Linux" ]] || ! command -v systemctl >/dev/null; then
   echo "このスクリプトはsystemdを使うLinux専用です" >&2
   exit 1
 fi
 
-for command in aria2c llama-server nvidia-smi uv; do
-  if ! command -v "$command" >/dev/null; then
-    echo "必要なコマンドがありません: $command" >&2
-    echo "先にUbuntu用Home Manager設定を適用してください" >&2
+# --unit-only は何も取らず GPU も使わないので、取得用のコマンドとドライバは見ない
+if [[ "$unit_only" == 0 ]]; then
+  for command in aria2c llama-server nvidia-smi uv; do
+    if ! command -v "$command" >/dev/null; then
+      echo "必要なコマンドがありません: $command" >&2
+      echo "先にUbuntu用Home Manager設定を適用してください" >&2
+      exit 1
+    fi
+  done
+
+  if ! nvidia-smi >/dev/null 2>&1; then
+    echo "NVIDIAドライバが動作していません" >&2
     exit 1
   fi
-done
-
-if ! nvidia-smi >/dev/null 2>&1; then
-  echo "NVIDIAドライバが動作していません" >&2
-  exit 1
 fi
 
 # 2 つ目以降の ComfyUI の常駐（COMFY_EXTRA_INSTANCES。install-comfyui-ubuntu.sh が comfyui-<名前>.service を書く）。
@@ -125,17 +160,19 @@ if [[ "$QWEN4_INSTALL" == 1 ]]; then
   # サービスを止めて 53GB を取る前に止まり、先に switch するよう伝える。
   # unit が起こすのは ~/.nix-profile/bin/llama-server なので、あればそれを見る。
   # 版の行は stderr に「version: 1.1.1 (build 12977, commit 1579b02)」（0.6.0 は「version: 0.6.0 (build 11429, commit d812350)」）。
-  # build の数が読めなければ、注意を出して進める
+  # build の数が読めなければ、注意を出して進める。--unit-only は何も取らないので見ない
   qwen4_llama_server="$HOME/.nix-profile/bin/llama-server"
   [[ -x "$qwen4_llama_server" ]] || qwen4_llama_server="llama-server"
-  qwen4_llama_build="$("$qwen4_llama_server" --version 2>&1 | sed -n 's/.*(build \([0-9][0-9]*\).*/\1/p' | head -n 1)" || true
-  if [[ -z "$qwen4_llama_build" ]]; then
-    warn "llama-server の build を読めませんでした（$qwen4_llama_server --version の「(build <数>」）。Qwen4-35B-A3B には build $QWEN4_MIN_LLAMA_BUILD 以降が要ります。このまま進めます"
-  elif ((qwen4_llama_build < QWEN4_MIN_LLAMA_BUILD)); then
-    echo "llama-server の build $qwen4_llama_build は Qwen4-35B-A3B には古すぎます（build $QWEN4_MIN_LLAMA_BUILD 以降 = llama.cpp 1.1.1 が要る）" >&2
-    echo "先に Home Manager の設定を適用してください: nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config#\$USER@$FLAKE_HOST" >&2
-    echo "（Qwen4 を入れずに流すなら QWEN4_INSTALL=0）" >&2
-    exit 1
+  if [[ "$unit_only" == 0 ]]; then
+    qwen4_llama_build="$("$qwen4_llama_server" --version 2>&1 | sed -n 's/.*(build \([0-9][0-9]*\).*/\1/p' | head -n 1)" || true
+    if [[ -z "$qwen4_llama_build" ]]; then
+      warn "llama-server の build を読めませんでした（$qwen4_llama_server --version の「(build <数>」）。Qwen4-35B-A3B には build $QWEN4_MIN_LLAMA_BUILD 以降が要ります。このまま進めます"
+    elif ((qwen4_llama_build < QWEN4_MIN_LLAMA_BUILD)); then
+      echo "llama-server の build $qwen4_llama_build は Qwen4-35B-A3B には古すぎます（build $QWEN4_MIN_LLAMA_BUILD 以降 = llama.cpp 1.1.1 が要る）" >&2
+      echo "先に Home Manager の設定を適用してください: nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config#\$USER@$FLAKE_HOST" >&2
+      echo "（Qwen4 を入れずに流すなら QWEN4_INSTALL=0）" >&2
+      exit 1
+    fi
   fi
 fi
 
@@ -181,6 +218,309 @@ download_model() {
   mv "$path.part" "$path"
   ok "$path を取得しました"
 }
+
+# --- unit の中身（導入と --unit-only が同じものを使う） ---
+
+# tailnet の DNS 名の形: 英小文字・数字・- のラベル（頭と終わりは - でない）を . でつないだもの（. が 1 つ以上）。
+# 文字は並べて書く（[a-z] はロケールによって英小文字以外にも当たることがある）
+dns_label_chars='abcdefghijklmnopqrstuvwxyz0123456789'
+dns_label="[$dns_label_chars]([-$dns_label_chars]*[$dns_label_chars])?"
+dns_name_re="^($dns_label\.)+$dns_label\$"
+
+# cors_origin: Router に許す origin（https://<TAILSCALE_DNS_NAME>:<TAILSCALE_HTTPS_PORT>）を出す。443 ならポートを書かない
+# （ブラウザは既定のポートを Origin に書かない）。TAILSCALE_DNS_NAME が空なら何も出さない。
+# 形が違えば注意を出して何も出さない。ほかの設定の確かめと違って止めない: この値のせいで Router が起動しなくなることがないように
+cors_origin() {
+  [[ -n "$TAILSCALE_DNS_NAME" ]] || return 0
+  if [[ ! "$TAILSCALE_DNS_NAME" =~ $dns_name_re ]]; then
+    warn "TAILSCALE_DNS_NAME（${TAILSCALE_DNS_NAME}）は tailnet の DNS 名の形（例: chibihamuntu.tailded45d.ts.net。英小文字・数字・- のラベルを . でつなぐ。https://・ポート・末尾の . は書かない）ではありません。--cors-origins を付けずに進めます。llama.cpp 1.1.1 以降では、これがないと tailnet の ${TAILSCALE_HTTPS_PORT} 番からの要求が 403 になります"
+    return 0
+  fi
+  if [[ ! "$TAILSCALE_HTTPS_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || ((TAILSCALE_HTTPS_PORT > 65535)); then
+    warn "QWEN_TAILSCALE_HTTPS_PORT（${TAILSCALE_HTTPS_PORT}）は 1〜65535 の整数（既定 8443）ではありません。--cors-origins を付けずに進めます。llama.cpp 1.1.1 以降では、これがないと tailnet からの要求が 403 になります"
+    return 0
+  fi
+  if [[ "$TAILSCALE_HTTPS_PORT" == 443 ]]; then
+    printf 'https://%s' "$TAILSCALE_DNS_NAME"
+  else
+    printf 'https://%s:%s' "$TAILSCALE_DNS_NAME" "$TAILSCALE_HTTPS_PORT"
+  fi
+}
+
+# prepare_unit_vars: unit に差し込む行を決める（形が違う QWEN_SLEEP_IDLE_SECONDS では止まる）
+prepare_unit_vars() {
+  # GPUが複数あるホストでは、qwen38.serviceに見せるGPUを絞る（chibihamuntuでは書かない）
+  llm_cuda_lines=""
+  if [[ -n "$LLM_CUDA_DEVICES" ]]; then
+    llm_cuda_lines="Environment=CUDA_DEVICE_ORDER=PCI_BUS_ID
+Environment=CUDA_VISIBLE_DEVICES=$LLM_CUDA_DEVICES
+"
+  fi
+  # 使われないモデル（Routerの子プロセス）を sleeping にしてVRAMを空ける（次の要求で読み込み直す）。
+  # 空なら書かない（chibihamuntu）。qwen38.service・qwen38-dual.service の両方に効く
+  sleep_idle_line=""
+  if [[ -n "$QWEN_SLEEP_IDLE_SECONDS" ]]; then
+    if [[ ! "$QWEN_SLEEP_IDLE_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+      echo "QWEN_SLEEP_IDLE_SECONDS は正の整数（秒）で書いてください: $QWEN_SLEEP_IDLE_SECONDS" >&2
+      exit 1
+    fi
+    sleep_idle_line="  --sleep-idle-seconds $QWEN_SLEEP_IDLE_SECONDS \\
+"
+  fi
+  # --cors-origins（issue 12）。llama.cpp 1.1.1 から、--agent（やツール・MCP）があると --cors-origins の既定が * から localhost に変わる。
+  # Tailscale Serve 越しの要求は Host が <ホスト>.<tailnet>.ts.net:8443 なので、Origin のない要求（/v1/models・/props）まで
+  # 全部 403 になり、Web UI は API キーを聞いてくる。許すのは、このホストの tailnet の公開の origin 1 つだけにする。
+  # * には戻さない: --agent はシェル実行・ファイル編集を含むので、tailnet の端末のブラウザで開いたどのページからでも Router を呼べてしまう。
+  # 値は hosts/ubuntu/<ホスト名>.env の TAILSCALE_DNS_NAME（導入のときに tailscale status に聞かない: unit がチェックアウトだけで決まり、
+  # テストでき、tailscaled が動いているかによらない。設定ファイルのないホストでは付ける前と同じ unit になる）。空・形が違えば書かない
+  cors_origin_value="$(cors_origin)"
+  cors_line=""
+  if [[ -n "$cors_origin_value" ]]; then
+    cors_line="  --cors-origins $cors_origin_value \\
+"
+  fi
+  if [[ -n "$LLM_DUAL_CUDA_DEVICES" ]]; then
+    # 同じ GPU を見せる 2 つ目以降の ComfyUI の常駐（dekahamuntu の comfyui-gpu1.service）とも排他にする
+    dual_conflicts="qwen38.service comfyui.service"
+    dual_extra_units="$(comfy_extra_units "$LLM_DUAL_CUDA_DEVICES")"
+    if [[ -n "$dual_extra_units" ]]; then
+      dual_conflicts+=" $dual_extra_units"
+    fi
+    dual_split_args="--split-mode $LLM_DUAL_SPLIT_MODE"
+    if [[ -n "$LLM_DUAL_TENSOR_SPLIT" ]]; then
+      dual_split_args="$dual_split_args --tensor-split $LLM_DUAL_TENSOR_SPLIT"
+    fi
+  fi
+}
+
+# write_qwen_unit: qwen38.service の中身を標準出力に書く（prepare_unit_vars のあとに呼ぶ）。
+# --agentはWeb UIの組み込みツール（シェル実行・ファイル編集を含む）を有効にする。
+# 公開はtailnet内のみで、ブラウザから呼べる origin もこのホストの tailnet の公開だけ（--cors-origins。上の prepare_unit_vars）なので許容する。
+write_qwen_unit() {
+  cat <<EOF
+[Unit]
+Description=Qwen3.8 model router (llama.cpp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=$HOME/.local/lib/nvidia
+${llm_cuda_lines}ExecStart=$HOME/.nix-profile/bin/llama-server \\
+  --models-preset $PRESET_FILE \\
+  --models-max 1 \\
+  --host 127.0.0.1 \\
+  --port $PORT \\
+  --ctx-size $CONTEXT_SIZE \\
+  --n-gpu-layers 99 \\
+  --flash-attn on \\
+  --cache-type-k q8_0 \\
+  --cache-type-v q8_0 \\
+  --parallel 1 \\
+${sleep_idle_line}${cors_line}  --jinja \\
+  --agent
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=$QWEN_WANTED_BY
+EOF
+}
+
+# write_qwen_dual_unit: qwen38-dual.service の中身（LLM_DUAL_CUDA_DEVICES があるときだけ使う）。
+# 2枚以上を束ねて1つのモデルを載せる。同じGPUを使うComfyUI・qwen38とは排他（ai-mode llm-dual）。
+# NVLinkがなくPCIe越しなので、層ごとの分割（--split-mode layer）を既定にする。
+# 自動では起動しない（enableしない）。同じポートで待ち受けるので、Tailscale Serveの公開もそのまま使える。
+write_qwen_dual_unit() {
+  cat <<EOF
+[Unit]
+Description=Qwen3.8 model router across GPUs $LLM_DUAL_CUDA_DEVICES (llama.cpp)
+After=network-online.target
+Wants=network-online.target
+Conflicts=$dual_conflicts
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=$HOME/.local/lib/nvidia
+Environment=CUDA_DEVICE_ORDER=PCI_BUS_ID
+Environment=CUDA_VISIBLE_DEVICES=$LLM_DUAL_CUDA_DEVICES
+ExecStart=$HOME/.nix-profile/bin/llama-server \\
+  --models-preset $DUAL_PRESET_FILE \\
+  --models-max 1 \\
+  --host 127.0.0.1 \\
+  --port $PORT \\
+  --ctx-size $CONTEXT_SIZE \\
+  --n-gpu-layers 99 \\
+  $dual_split_args \\
+  --flash-attn on \\
+  --cache-type-k q8_0 \\
+  --cache-type-v q8_0 \\
+  --parallel 1 \\
+${sleep_idle_line}${cors_line}  --jinja \\
+  --agent
+Restart=on-failure
+RestartSec=5
+EOF
+}
+
+# router_is_idle: Router（/models）に、降ろした（unloaded）でないモデルがなければ 0。あれば 1。
+# 起こし直すと、載っているモデルが降り、生成の途中なら切れる。loading・sleeping なども「使っている」とみなす。
+# 止まっているとみなして 0 を返すのは、つながらなかった（curl の終了コード 7）ときだけ。
+# タイムアウト・HTTP の誤り・読めない応答は、確かめられなかったとして 1（comfy_queue_is_idle と同じ考え方）
+router_is_idle() {
+  local url="http://127.0.0.1:$PORT/models" body busy rc=0 parsed=0
+  if ! command -v curl >/dev/null; then
+    echo "curl がないので Router のモデルの状態を確かめられません（確かめずに進めるなら --force）" >&2
+    return 1
+  fi
+  body="$(curl -fsS --max-time 5 "$url" 2>/dev/null)" || rc=$?
+  if ((rc == 7)); then
+    echo "Router（${url}）につながらないので、止まっているものとして進みます"
+    return 0
+  fi
+  if ((rc != 0)); then
+    echo "Router のモデルの状態（${url}）を確かめられませんでした（curl の終了コード ${rc}。28 はタイムアウト、22 は HTTP の誤り）。" >&2
+    echo "何も変えずに止めます。確かめずに進めるなら --force" >&2
+    return 1
+  fi
+  # data が配列のときだけ読む。unloaded でないモデルを「名前(状態)」で 1 行ずつ
+  if command -v jq >/dev/null; then
+    busy="$(jq -r 'if (.data | type) == "array"
+      then .data[] | select(.status.value != "unloaded") | "\(.id // "?")(\(.status.value // "不明"))"
+      else error("no data") end' <<<"$body" 2>/dev/null)" && parsed=1
+  elif command -v python3 >/dev/null; then
+    busy="$(python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+if not (isinstance(d, dict) and isinstance(d.get("data"), list)):
+    sys.exit("no data")
+for m in d["data"]:
+    s = m.get("status") if isinstance(m, dict) else None
+    v = s.get("value") if isinstance(s, dict) else None
+    if v != "unloaded":
+        print("%s(%s)" % (m.get("id", "?") if isinstance(m, dict) else "?", v if v is not None else "不明"))
+' <<<"$body" 2>/dev/null)" && parsed=1
+  else
+    echo "jq も python3 もないので Router の応答を読めません（確かめずに進めるなら --force）" >&2
+    return 1
+  fi
+  if ((parsed == 0)); then
+    echo "Router のモデルの状態（${url}）の応答を読めませんでした（確かめずに進めるなら --force）" >&2
+    return 1
+  fi
+  if [[ -n "$busy" ]]; then
+    echo "Router に降ろしていないモデルがあります: $(tr '\n' ' ' <<<"$busy")" >&2
+    echo "起こし直すとモデルが降ります（生成の途中なら切れます）。何も変えずに止めます" >&2
+    echo "降ろしてから流し直すか、--force で確かめずに進めます" >&2
+    return 1
+  fi
+  echo "Router に載っているモデルはありません"
+}
+
+if [[ "$unit_only" == 1 ]]; then
+  if [[ ! -f "$SERVICE_FILE" || ! -f "$PRESET_FILE" ]]; then
+    echo "${SERVICE_FILE} か ${PRESET_FILE} がありません。--unit-only は導入済みの Router にだけ使えます（先に引数なしで流してください）" >&2
+    exit 1
+  fi
+  if [[ -n "$LLM_DUAL_CUDA_DEVICES" && ! -f "$DUAL_PRESET_FILE" ]]; then
+    echo "${DUAL_PRESET_FILE} がありません。--unit-only は導入済みの Router にだけ使えます（先に引数なしで流してください）" >&2
+    exit 1
+  fi
+  warn "--unit-only: Qwen・ComfyUI の停止、モデルの取得、chat template・preset の書き出し、enable、Tailscale Serve は飛ばします"
+  prepare_unit_vars
+  unit_names=(qwen38.service)
+  unit_files=("$SERVICE_FILE")
+  if [[ -n "$LLM_DUAL_CUDA_DEVICES" ]]; then
+    unit_names+=(qwen38-dual.service)
+    unit_files+=("$DUAL_SERVICE_FILE")
+  fi
+  # write_unit_at <番号>: 0 は qwen38.service、1 は qwen38-dual.service の中身
+  write_unit_at() {
+    if (($1 == 0)); then
+      write_qwen_unit
+    else
+      write_qwen_dual_unit
+    fi
+  }
+  changed=""
+  for ((i = 0; i < ${#unit_names[@]}; i++)); do
+    if [[ -f "${unit_files[$i]}" ]] && cmp -s <(write_unit_at "$i") "${unit_files[$i]}"; then
+      continue
+    fi
+    changed+=" $i"
+  done
+  if [[ -z "$changed" ]]; then
+    for ((i = 0; i < ${#unit_names[@]}; i++)); do
+      ok "${unit_files[$i]} は書く中身と同じです。何もしません"
+    done
+    exit 0
+  fi
+  for i in $changed; do
+    if [[ -f "${unit_files[$i]}" ]]; then
+      diff -u "${unit_files[$i]}" <(write_unit_at "$i") || true
+    else
+      warn "${unit_files[$i]} はまだありません。書きます（動いていないので起動はしません）"
+    fi
+  done
+  # 書き換える前に、Router を使っている・使いそうなものがないかを確かめる
+  if [[ "$force" == 1 ]]; then
+    warn "Router のモデル・ComfyUI のキュー・LoRA 学習を確かめません（--force）"
+  else
+    router_is_idle || exit 1
+    # ComfyUI のワークフローは、生成の途中で Router を呼ぶ（全部の常駐のキューを見る）
+    if [[ -n "$comfy_extra_list" ]]; then
+      echo "comfyui.service（127.0.0.1:8188）:"
+    fi
+    comfy_queue_is_idle 8188 || exit 1
+    while read -r name port _devices; do
+      [[ -n "$name" ]] || continue
+      echo "comfyui-${name}.service（127.0.0.1:${port}）:"
+      comfy_queue_is_idle "$port" || exit 1
+    done <<<"$comfy_extra_list"
+    # LoRA 学習（ai-mode と同じ確かめ）
+    if systemctl --user is-active --quiet 'lora-train-*.service'; then
+      echo "LoRA 学習（lora-train-*.service）が動いています。何も変えずに止めます" >&2
+      echo "終わってから流し直すか、--force で確かめずに進めます" >&2
+      exit 1
+    fi
+    echo "LoRA 学習は動いていません"
+  fi
+  written=()
+  for i in $changed; do
+    write_unit_at "$i" > "${unit_files[$i]}"
+    written+=("${unit_names[$i]}")
+  done
+  systemctl --user daemon-reload
+  # 書いた unit のうち、動いているものだけを起こし直す（止まっているものは起こさない）
+  systemctl --user try-restart "${written[@]}"
+  cors_summary="--cors-origins なし"
+  if [[ -n "$cors_origin_value" ]]; then
+    cors_summary="--cors-origins $cors_origin_value"
+  fi
+  ok "unit を書き直しました: ${written[*]}（${cors_summary}）"
+  active=""
+  for name in "${written[@]}"; do
+    if systemctl --user is-active --quiet "$name"; then
+      active="$name"
+    fi
+  done
+  if [[ -z "$active" ]]; then
+    echo "${written[*]} は動いていないので、起動し直していません（次に起動したときに新しい unit で動きます）"
+    exit 0
+  fi
+  ready_url="http://127.0.0.1:$PORT/health"
+  ready_timeout="${QWEN_READY_TIMEOUT:-60}"
+  start=$SECONDS
+  while ((SECONDS - start < ready_timeout)); do
+    if curl -fsS --max-time 5 "$ready_url" >/dev/null 2>&1; then
+      ok "${active} を起動し直し、Router が応答しました（$((SECONDS - start)) 秒）: http://127.0.0.1:$PORT"
+      exit 0
+    fi
+    sleep 2
+  done
+  echo "Router が ${ready_timeout} 秒たっても応答しません（${ready_url}）。journalctl --user -u ${active%.service} -n 50 で確かめてください" >&2
+  exit 1
+fi
 
 if [[ "$QWEN_STOP_COMFY_ON_INSTALL" == 1 ]]; then
   step "ComfyUIとQwenを停止"
@@ -326,99 +666,11 @@ if [[ -n "$LLM_DUAL_CUDA_DEVICES" ]]; then
 fi
 
 step "systemd user service"
-# --agentはWeb UIの組み込みツール（シェル実行・ファイル編集を含む）を有効にする。
-# 公開はtailnet内のみなので許容する。
 mkdir -p "$SERVICE_DIR"
-# GPUが複数あるホストでは、qwen38.serviceに見せるGPUを絞る（chibihamuntuでは書かない）
-llm_cuda_lines=""
-if [[ -n "$LLM_CUDA_DEVICES" ]]; then
-  llm_cuda_lines="Environment=CUDA_DEVICE_ORDER=PCI_BUS_ID
-Environment=CUDA_VISIBLE_DEVICES=$LLM_CUDA_DEVICES
-"
-fi
-# 使われないモデル（Routerの子プロセス）を sleeping にしてVRAMを空ける（次の要求で読み込み直す）。
-# 空なら書かない（chibihamuntu）。qwen38.service・qwen38-dual.service の両方に効く
-sleep_idle_line=""
-if [[ -n "$QWEN_SLEEP_IDLE_SECONDS" ]]; then
-  if [[ ! "$QWEN_SLEEP_IDLE_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
-    echo "QWEN_SLEEP_IDLE_SECONDS は正の整数（秒）で書いてください: $QWEN_SLEEP_IDLE_SECONDS" >&2
-    exit 1
-  fi
-  sleep_idle_line="  --sleep-idle-seconds $QWEN_SLEEP_IDLE_SECONDS \\
-"
-fi
-cat > "$SERVICE_FILE" <<EOF
-[Unit]
-Description=Qwen3.8 model router (llama.cpp)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-Environment=LD_LIBRARY_PATH=$HOME/.local/lib/nvidia
-${llm_cuda_lines}ExecStart=$HOME/.nix-profile/bin/llama-server \\
-  --models-preset $PRESET_FILE \\
-  --models-max 1 \\
-  --host 127.0.0.1 \\
-  --port $PORT \\
-  --ctx-size $CONTEXT_SIZE \\
-  --n-gpu-layers 99 \\
-  --flash-attn on \\
-  --cache-type-k q8_0 \\
-  --cache-type-v q8_0 \\
-  --parallel 1 \\
-${sleep_idle_line}  --jinja \\
-  --agent
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=$QWEN_WANTED_BY
-EOF
-
+prepare_unit_vars
+write_qwen_unit > "$SERVICE_FILE"
 if [[ -n "$LLM_DUAL_CUDA_DEVICES" ]]; then
-  # 2枚以上を束ねて1つのモデルを載せる。同じGPUを使うComfyUI・qwen38とは排他（ai-mode llm-dual）。
-  # NVLinkがなくPCIe越しなので、層ごとの分割（--split-mode layer）を既定にする。
-  # 自動では起動しない（enableしない）。同じポートで待ち受けるので、Tailscale Serveの公開もそのまま使える。
-  # 同じ GPU を見せる 2 つ目以降の ComfyUI の常駐（dekahamuntu の comfyui-gpu1.service）とも排他にする
-  dual_conflicts="qwen38.service comfyui.service"
-  dual_extra_units="$(comfy_extra_units "$LLM_DUAL_CUDA_DEVICES")"
-  if [[ -n "$dual_extra_units" ]]; then
-    dual_conflicts+=" $dual_extra_units"
-  fi
-  dual_split_args="--split-mode $LLM_DUAL_SPLIT_MODE"
-  if [[ -n "$LLM_DUAL_TENSOR_SPLIT" ]]; then
-    dual_split_args="$dual_split_args --tensor-split $LLM_DUAL_TENSOR_SPLIT"
-  fi
-  cat > "$DUAL_SERVICE_FILE" <<EOF
-[Unit]
-Description=Qwen3.8 model router across GPUs $LLM_DUAL_CUDA_DEVICES (llama.cpp)
-After=network-online.target
-Wants=network-online.target
-Conflicts=$dual_conflicts
-
-[Service]
-Type=simple
-Environment=LD_LIBRARY_PATH=$HOME/.local/lib/nvidia
-Environment=CUDA_DEVICE_ORDER=PCI_BUS_ID
-Environment=CUDA_VISIBLE_DEVICES=$LLM_DUAL_CUDA_DEVICES
-ExecStart=$HOME/.nix-profile/bin/llama-server \\
-  --models-preset $DUAL_PRESET_FILE \\
-  --models-max 1 \\
-  --host 127.0.0.1 \\
-  --port $PORT \\
-  --ctx-size $CONTEXT_SIZE \\
-  --n-gpu-layers 99 \\
-  $dual_split_args \\
-  --flash-attn on \\
-  --cache-type-k q8_0 \\
-  --cache-type-v q8_0 \\
-  --parallel 1 \\
-${sleep_idle_line}  --jinja \\
-  --agent
-Restart=on-failure
-RestartSec=5
-EOF
+  write_qwen_dual_unit > "$DUAL_SERVICE_FILE"
 fi
 
 systemctl --user daemon-reload

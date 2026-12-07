@@ -13,6 +13,7 @@ chibihamuntu・設定ファイルのないホストで、unit・出力・systemc
 macOS の bash 3.2 でも流れる（TEST_BASH で別の bash を選べる）。
 """
 
+import difflib
 import json
 import os
 from pathlib import Path
@@ -73,7 +74,7 @@ WantedBy=default.target
 """
 
 FAKE_SYSTEMCTL = r'''#!/usr/bin/env python3
-import json, os, sys
+import fnmatch, json, os, sys
 state = os.environ["FAKE_STATE"]
 args = sys.argv[1:]
 with open(os.path.join(state, "calls.jsonl"), "a") as f:
@@ -85,8 +86,18 @@ os.makedirs(active, exist_ok=True)
 cmd, units = (words[0], words[1:]) if words else ("", [])
 def fail(u):
     return os.path.exists(os.path.join(state, "fail", u))
+def is_active(u):
+    # 'lora-train-*.service' のような glob は、動いている unit のどれかに当たれば動いているとみなす
+    if any(c in u for c in "*?["):
+        return any(fnmatch.fnmatch(a, u) for a in os.listdir(active))
+    return os.path.exists(os.path.join(active, u))
 if cmd == "is-active":
-    sys.exit(0 if all(os.path.exists(os.path.join(active, u)) for u in units) else 3)
+    sys.exit(0 if all(is_active(u) for u in units) else 3)
+if cmd == "try-restart":
+    # 動いているものだけを起こし直す（止まっているものは起こさない）
+    for u in units:
+        if is_active(u) and fail(u):
+            sys.exit(1)
 if cmd in ("start", "restart") or (cmd == "enable" and "--now" in flags):
     for u in units:
         if fail(u):
@@ -118,6 +129,16 @@ if path == "/queue":
 if path == "/system_stats":
     print(json.dumps({"system": {"comfyui_version": "0.45.2"}}))
     sys.exit(0)
+# Router（install-qwen38-ubuntu.sh --unit-only）: state/router/<models|health> があれば中身を返し、
+# state/router/<models|health>.rc があればその終了コードで終わる（7: つながらない、22: HTTP の誤り、28: タイムアウト）。
+# どちらもなければ、これまでどおり何も出さずに 0
+if path in ("/models", "/health"):
+    r = os.path.join(state, "router", path[1:])
+    if os.path.exists(r + ".rc"):
+        sys.exit(int(open(r + ".rc").read()))
+    if os.path.exists(r):
+        print(open(r).read())
+        sys.exit(0)
 sys.exit(0)
 '''
 
@@ -145,6 +166,23 @@ import os, sys
 sys.stdin.read()
 print("fake-cuda CUDA_VISIBLE_DEVICES=" + os.environ.get("CUDA_VISIBLE_DEVICES", "(なし)"))
 '''
+
+
+def cors_line(host, port=8443):
+    """install-qwen38-ubuntu.sh が unit に足す --cors-origins の行（issue 12）"""
+    suffix = "" if port == 443 else f":{port}"
+    return f"  --cors-origins https://{host}.tailded45d.ts.net{suffix} \\"
+
+
+def added_and_removed_lines(old, new):
+    """unit の old → new で足された行と消えた行"""
+    added, removed = [], []
+    for line in difflib.ndiff(old.splitlines(), new.splitlines()):
+        if line.startswith("+ "):
+            added.append(line[2:])
+        elif line.startswith("- "):
+            removed.append(line[2:])
+    return added, removed
 
 
 class Sandbox:
@@ -547,7 +585,8 @@ class SameAsBeforeTests(unittest.TestCase):
         base = Path(tmp.name)
         return Sandbox(base / "new", REPO), Sandbox(base / "old", Path(BASE_REPO))
 
-    def assert_same_run(self, script, *args, host, prepare=None, env=None):
+    def assert_same_run(self, script, *args, host, prepare=None, env=None, added_line=None):
+        """added_line を渡すと、qwen38*.service だけは前の unit にその 1 行が足されただけであることを確かめ、ほかは全部同じかを見る"""
         new, old = self.pair()
         results = []
         for sb in (new, old):
@@ -559,6 +598,15 @@ class SameAsBeforeTests(unittest.TestCase):
                 units = {p.name: sb.unit(p.name) for p in sorted(sb.units.iterdir()) if p.is_file()}
             calls = [[sb.normalize(a) for a in c] for c in sb.calls()]
             results.append((r.returncode, sb.normalize(r.stdout), sb.normalize(r.stderr), units, calls))
+        if added_line is not None:
+            new_units, old_units = results[0][3], results[1][3]
+            self.assertEqual(sorted(new_units), sorted(old_units))
+            qwen_units = [n for n in new_units if n.startswith("qwen38")]
+            self.assertTrue(qwen_units)
+            for name in qwen_units:
+                added, removed = added_and_removed_lines(old_units[name], new_units[name])
+                self.assertEqual((added, removed), ([added_line], []), name)
+                new_units[name] = old_units[name]
         self.assertEqual(results[0], results[1])
         return results[0]
 
@@ -618,9 +666,12 @@ class SameAsBeforeTests(unittest.TestCase):
     def test_qwen_same(self):
         # chibihamuntu は qwen38.service だけ（束ねる unit はない）。Qwen4-35B-A3B（issue 11）を切った形（QWEN4_INSTALL=0）で比べる。
         # Qwen4 を入れる既定の形は test_qwen_chibihamuntu_differs_only_by_qwen4
-        for host, env in (("chibihamuntu", {"QWEN4_INSTALL": "0"}), ("nohost-test", None), ("dekahamuntu", None)):
+        # unit は --cors-origins の 1 行（issue 12）が足されるだけ（設定ファイルのないホストでは足さない）
+        for host, env, added in (("chibihamuntu", {"QWEN4_INSTALL": "0"}, cors_line("chibihamuntu")),
+                                 ("nohost-test", None, None), ("dekahamuntu", None, cors_line("dekahamuntu"))):
             with self.subTest(host=host):
-                rc, out, err, units, _calls = self.assert_same_run("install-qwen38-ubuntu.sh", host=host, env=env)
+                rc, out, err, units, _calls = self.assert_same_run("install-qwen38-ubuntu.sh", host=host, env=env,
+                                                                   added_line=added)
                 self.assertEqual(rc, 0, out + err)
                 self.assertNotIn("Qwen4", out + err)
 
@@ -629,12 +680,15 @@ class SameAsBeforeTests(unittest.TestCase):
         for sb in (new, old):
             r = sb.run("install-qwen38-ubuntu.sh", host="chibihamuntu")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        # unit は前と 1 バイトも違わない。preset は前のものの後ろに Qwen4 の節が付くだけ
-        self.assertEqual(sorted(p.name for p in new.units.iterdir()), sorted(p.name for p in old.units.iterdir()))
-        self.assertEqual(new.unit("qwen38.service"), old.unit("qwen38.service"))
         preset = ".config/llama.cpp/qwen38-models.ini"
         a = (new.home / preset).read_text().replace(str(new.home), "<HOME>")
         b = (old.home / preset).read_text().replace(str(old.home), "<HOME>")
+        if "\n[Qwen4-35B-A3B-UD-Q6_K_XL]\n" in b:
+            self.skipTest("BASE_REPO は Qwen4 を足した後（issue 11 の前と比べるテスト。後との比べは test_qwen_cors_origins.py）")
+        # unit は前のものに --cors-origins の 1 行（issue 12）が足されるだけ。preset は前のものの後ろに Qwen4 の節が付くだけ
+        self.assertEqual(sorted(p.name for p in new.units.iterdir()), sorted(p.name for p in old.units.iterdir()))
+        self.assertEqual(added_and_removed_lines(old.unit("qwen38.service"), new.unit("qwen38.service")),
+                         ([cors_line("chibihamuntu")], []))
         self.assertTrue(a.startswith(b))
         self.assertTrue(a[len(b):].startswith("\n[Qwen4-35B-A3B-UD-Q6_K_XL]\n"), a[len(b):])
         # 流すコマンドは、Qwen4 の取得 3 つと llama-server --version が足されるだけ

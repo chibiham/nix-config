@@ -1,7 +1,7 @@
 # Ubuntu機ごとの設定（scripts用）
 
 `scripts/*-ubuntu.sh` は `scripts/lib/ubuntu-host.sh` を読み、ホスト名（`UBUNTU_HOST`、なければ `hostname -s`）と同じ名前の `<ホスト名>.env` をここから読む。
-ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` と `GPU_CLOCK_LOCK_MHZ` だけは空で、電力の上限もクロックの固定も入れない。`QWEN4_INSTALL` は `0` で、Qwen4-35B-A3B は入れない）。
+ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` と `GPU_CLOCK_LOCK_MHZ` だけは空で、電力の上限もクロックの固定も入れない。`QWEN4_INSTALL` は `0` で、Qwen4-35B-A3B は入れない。`TAILSCALE_DNS_NAME` は空で、Qwen の Router に `--cors-origins` を付けない）。
 
 Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/<ホスト名>.nix` に書く。ここは命令的なスクリプトの設定だけ。
 
@@ -22,6 +22,7 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 | `UBUNTU_USER` | 空 | bootstrap-ubuntu | このホストのユーザー。`$USER` と違えば止まる（bootstrap はこれが空でも止まる） |
 | `TAILSCALE_HOSTNAME` | 空 | install-tailscale | `tailscale up --hostname` に渡す名前（空ならOSのホスト名） |
 | `TAILSCALE_SERVE` | 空 | configure-tailscale-serve | tailnet内のHTTPS公開。「HTTPSのポート=127.0.0.1のポート」を空白区切り（例: `443=8188 4520=4520`）。一覧にないServeは `--prune` のときだけ外す |
+| `TAILSCALE_DNS_NAME` | 空 | install-qwen38 | tailnet でのこのホストの DNS 名（`tailscale status --json \| jq -r '.Self.DNSName'` の末尾の `.` を除いたもの。例: `chibihamuntu.tailded45d.ts.net`）。Qwen の Router（qwen38.service・qwen38-dual.service）に `--cors-origins https://<値>:<QWEN_TAILSCALE_HTTPS_PORT、既定 8443>` を付ける（443 なら `:443` を付けない）。llama.cpp 1.1.1 以降は `--agent` のとき既定が localhost になり、Tailscale Serve 越しの要求が全部 403 になるため（issue 12）。空なら付けない（付ける前と同じ unit）。形が違えば（英小文字・数字・`-` のラベルを `.` でつないだ名前でない。`*`・`https://`・ポート・末尾の `.` なども違う）注意を出して付けずに進む（Router は起動する）。導入のときに tailscale に聞かずにここへ書くのは、unit がチェックアウトだけで決まり、テストでき、tailscaled の状態によらないため。chibihamuntu は `chibihamuntu.tailded45d.ts.net`、dekahamuntu は `dekahamuntu.tailded45d.ts.net` |
 | `NVIDIA_EXPECTED_GPUS` | `0` | install-nvidia-driver | 期待するGPUの枚数（0は確かめない） |
 | `NVIDIA_REQUIRE_OPEN` | `0` | install-nvidia-driver, install-hwe-kernel, check-nvidia-kernel-modules | `nvidia-driver-*-open` 以外を拒む（Blackwellは1） |
 | `NVIDIA_MIN_DRIVER` | `0` | install-nvidia-driver | 推奨ドライバの世代の下限（Blackwellは570） |

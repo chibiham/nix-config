@@ -4,7 +4,7 @@
 # ホスト名は UBUNTU_HOST（なければ `hostname -s`）で決め、
 # hosts/ubuntu/<ホスト名>.env があれば読む。変数の意味は hosts/ubuntu/README.md。
 #
-# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ だけは空、QWEN4_INSTALL は 0。下のコメント）。
+# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ と TAILSCALE_DNS_NAME だけは空、QWEN4_INSTALL は 0。下のコメント）。
 # hosts/ubuntu/ にファイルがないホストでも、これまでどおりに動く。
 # 呼び出し側の環境変数で個別に上書きできる（例: COMFY_CUDA_DEVICES=1 install-comfyui-ubuntu.sh）。
 
@@ -29,6 +29,10 @@ unset _ubuntu_host_repo
 # Tailscale Serve（tailnet内だけのHTTPS公開）。「HTTPSのポート=127.0.0.1のポート」を空白区切り（例: "443=8188 4520=4520"）。
 # configure-tailscale-serve-ubuntu.sh が使う。空なら何も足さない
 : "${TAILSCALE_SERVE:=}"
+# tailnet でのこのホストの DNS 名（`tailscale status --json` の Self.DNSName から末尾の . を除いたもの。例: chibihamuntu.tailded45d.ts.net）。
+# install-qwen38-ubuntu.sh が Router の --cors-origins（https://<この名前>:8443）に使う。空なら付けない（付ける前と同じ unit）。形が違えば注意を出して付けない。
+# 導入のときに tailscale に聞かずにここへ書くのは、unit がチェックアウトだけで決まる（テストでき、tailscaled が動いていなくても同じになる）ため
+: "${TAILSCALE_DNS_NAME:=}"
 
 # NVIDIA
 # 期待するGPUの枚数（0なら確かめない）

@@ -57,7 +57,7 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
     ├── install-minimax-h3-image-ubuntu.sh # MiniMax H3 Imageの重み（revision・sha256固定。GGUF版はComfyUI-GGUFも）
     ├── civitai-download.sh # Civitaiモデル取得（linux.nixがコマンド化）
     ├── install-qwen38-mac-mini.sh # Mac mini用Qwen3.8モデル取得
-    ├── install-qwen38-ubuntu.sh # Qwen3.8モデル・Router user service（QWEN4_INSTALL=1 のホスト（chibihamuntu）は Qwen4-35B-A3B も。issue 11）
+    ├── install-qwen38-ubuntu.sh # Qwen3.8モデル・Router user service（QWEN4_INSTALL=1 のホスト（chibihamuntu）は Qwen4-35B-A3B も。issue 11。unit に --cors-origins https://<TAILSCALE_DNS_NAME>:8443 を付ける（空なら付けない。issue 12）。--unit-only は止めず・取らずに unit だけ書き直し、動いている Router だけ起こし直す（モデル・キュー・学習を確かめる。--force で飛ばす））
     ├── configure-comfyui-tailscale-serve.sh # tailnet内だけにHTTPS公開
     ├── install-vcclient-mac.sh # VCClient（Macローカルのリアルタイム音声変換）
     └── macos-defaults.sh  # macOSシステム設定（sudo必要、冪等）

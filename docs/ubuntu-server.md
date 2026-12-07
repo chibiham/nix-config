@@ -914,7 +914,7 @@ Qwen3.8-Flash-Next-Uncensoredのmradermacher i1-IQ3_M（`n-cpu-moe`は35）も�
 `codex -p qwen-local-flash-uncensored`で選べる。各モデルのVision Projectorも
 取得してRouter presetで関連付け、画像入力を有効にする。
 128K context、Q8 KV cache、単一モデルだけをVRAMへロードするRouterモードの
-`qwen38.service`を作成する。`--agent`でWeb UIの組み込みツール（シェル実行・ファイル編集を含む）とMCPプロキシを有効にしている（tailnet内のみ公開）。内蔵Web UIでモデルを切り替えられ、再実行しても取得済みファイルは再取得しない。
+`qwen38.service`を作成する。`--agent`でWeb UIの組み込みツール（シェル実行・ファイル編集を含む）とMCPプロキシを有効にしている（tailnet内のみ公開。ブラウザから呼べる origin はこのホストの 8443 だけ: 下の「[Tailscale Serve 越しの 403 と `--cors-origins`](#tailscale-serve-越しの-403-と---cors-originsllamacpp-111-以降issue-12)」）。内蔵Web UIでモデルを切り替えられ、再実行しても取得済みファイルは再取得しない。
 
 GPUが1枚のchibihamuntuでは、RTX 3090を共有するため、`applio.service`はComfyUI・Qwenとunitの`Conflicts=`で排他的に起動する
 （GPUが2枚のdekahamuntuの割り当てと `ai-mode` は [dekahamuntu-setup.md](dekahamuntu-setup.md) の「GPU」の節）。
@@ -951,13 +951,54 @@ bashの設定（[ADR 0003](adr/0003-ubuntuのbashにもpathを通す.md)）を�
 
 `bootstrap-ubuntu.sh`はsshdを有効化するが、UFWは自動で有効化しない。先にLANまたはTailscale経由のSSH接続を別端末から確認する。ファイアウォールを使う場合は、現在の接続経路を許可してから有効化する。
 
+### Tailscale Serve 越しの 403 と `--cors-origins`（llama.cpp 1.1.1 以降。issue 12）
+
+`--agent`（やツール・MCP）を付けると、`--cors-origins` の既定は localhost になる（1.1.1 の help: 「for security reasons, this will limit --cors-origins to localhost by default」。1.1.1 の起動のログ: 「server tools, MCP servers or MCP proxy are enabled, using localhost as default CORS origin (change via --cors-origins)」）。
+
+- 0.6.0 もすでに既定は localhost（起動のログ: 「server tools or MCP servers are enabled, using localhost as default CORS origin (change via --cors-origins)」）。ただし要求は断らない: `--cors-origins` があってもなくても、Host が `<ホスト>.<tailnet>.ts.net:8443` の要求は Origin がなくても何でも 200 を返し、どの `Access-Control-Allow-Origin` を返すかを決めるだけ（ログ: 「(CORS) skip non-localhost origin: …」）。なので 0.6.0 では tailnet の Web UI（同じ origin）は動いていた（Mac の 0.6.0、build 11429 で確かめた。2026-12-07）
+- 1.1.1 は、Host・Origin が localhost でも `--cors-origins` のどれでもなければ 403 で断る。Tailscale Serve 越しの要求は Host が `<ホスト>.<tailnet>.ts.net:8443` なので、Origin のない要求（`/v1/models`・`/props`）まで全部 403 になり、Web UI は API キーを聞いてくる。壊れたのはこれ
+
+`install-qwen38-ubuntu.sh` は、`qwen38.service` と `qwen38-dual.service` の ExecStart に `--cors-origins https://<TAILSCALE_DNS_NAME>:8443` を 1 行足す（ポートは `QWEN_TAILSCALE_HTTPS_PORT`、既定 8443。443 なら `:443` を書かない）。`--agent` はそのまま。
+
+- 値は `hosts/ubuntu/<ホスト名>.env` の `TAILSCALE_DNS_NAME`（chibihamuntu は `chibihamuntu.tailded45d.ts.net`、dekahamuntu は `dekahamuntu.tailded45d.ts.net`）。調べ方: `tailscale status --json | jq -r '.Self.DNSName'` の末尾の `.` を除く
+- 導入のときに `tailscale status` に聞かず env に書くのは、unit がチェックアウトだけで決まる（テストでき、流したときに tailscaled が動いているかによらない）ため。設定ファイルのないホストでは前と同じ unit になる
+- 空なら付けない（何も言わない）。形が違う（英小文字・数字・`-` のラベルを `.` でつないだ名前でない。`*`・`https://`・ポート・末尾の `.`・大文字・空白・カンマなど）か、ポートが 1〜65535 でなければ、注意を出して付けずに進む。ほかの設定の誤りと違ってここでは止めない（この値のせいで Router が起動しなくなることがないように）。付かなければ 1.1.1 以降では tailnet から 403 になる
+- `*` には戻さない。`--agent` はシェル実行・ファイル編集を含むので、`*` にすると tailnet の端末のブラウザで開いたどのページからでも Router を呼べてしまう。許すのはこのホストの 8443 の origin 1 つだけ
+
+動いているホストで unit だけを書き直すとき（引数なしで流すと、ComfyUI を止め、モデルを確かめ・取り、preset を書き直す）:
+
+```bash
+~/.config/nix-config/scripts/install-qwen38-ubuntu.sh --unit-only
+```
+
+- unit（`qwen38.service`、`LLM_DUAL_CUDA_DEVICES` のあるホストでは `qwen38-dual.service` も）を、引数なしと同じ中身で作って今のファイルと比べる。同じなら何もしない。違えば差（`diff -u`）を出す
+- 書く前に確かめる: Router の `/models` に `unloaded` でないモデル（loaded・loading・sleeping など）がない、ComfyUI のキュー（comfyui.service と 2 つ目以降の常駐の全部）が空、LoRA 学習（`lora-train-*.service`）が動いていない。どれかがだめ・確かめられなければ（Router につながらないのは「止まっている」として進む）何も変えずに終了コード 1 で止まる。`--force` で確かめずに進む
+- 書いたら `daemon-reload` と、書いた unit のうち動いているものだけの `try-restart`（止まっているものは起こさない。載っていたモデルは降りる。ComfyUI には触らない）。起こし直したら Router が応答するまで待つ（60 秒。応答しなければ終了コード 1 で、`journalctl --user -u qwen38 -n 50` を見る）
+- 止める・取る・chat template と preset を書く・Tailscale Serve・enable はしない。導入済みでない（`qwen38.service` か preset がない）ホストでは何もせずに止まる
+
+確かめ方（`<ホスト>` は chibihamuntu か dekahamuntu）:
+
+```bash
+systemctl --user cat qwen38.service | grep cors-origins    # dekahamuntu は qwen38-dual.service も
+U=https://<ホスト>.tailded45d.ts.net:8443
+curl -sS -o /dev/null -w '%{http_code}\n' "$U/props"                                  # 200（Origin なし）
+curl -sS -o /dev/null -w '%{http_code}\n' "$U/v1/models"                              # 200（Origin なし）
+curl -sS -o /dev/null -w '%{http_code}\n' -H "Origin: $U" "$U/v1/models"              # 200（同じ origin）
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Origin: https://evil.example' "$U/v1/models"   # 403
+```
+
+403 は 1.1.1 から。0.6.0 では `Origin: https://evil.example` も 200 になる（返す `Access-Control-Allow-Origin` が許した origin で evil.example ではないので、ブラウザが読ませない）。evil.example → 403 の確かめは、1.1.1 以降の Router でだけ意味がある。
+
+chibihamuntu では、急ぎで drop-in（`~/.config/systemd/user/qwen38.service.d/cors-origins.conf`、`Environment=LLAMA_ARG_CORS_ORIGINS=…`。2026-12-07 に置いた）で直していた。unit に `--cors-origins` が入ったら、drop-in を消して `systemctl --user daemon-reload` し、`systemctl --user restart qwen38.service` して上の確かめ方を流す。
+drop-in の片付け: 済み（2026-12-07 01:47 UTC。drop-in を消して `--unit-only` で unit を書き直した。`systemctl --user show qwen38.service -p DropInPaths` は空で、tailnet から `/props`・`/v1/models` が 200、`Origin: https://evil.example` は 403）。
+
 ### Qwen4-35B-A3B（chibihamuntu。issue 11）
 
 `Qwen/Qwen4-35B-A3B`（MoE 35B、1語ごとに約 3B。画像も読める。40 層、専門家 256 のうち 8 + 共有 1 を使う）を、chibihamuntu の `qwen38.service` の Router に足す。量子化は unsloth の UD-Q6_K_XL（速さより質を取る、本人の決め。2026-12-05）。
 
 - 取るもの（`unsloth/Qwen4-35B-A3B-GGUF`、revision `85a51187…` に固定、sha256 を確かめる）: 本体 `Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf`（30.45GB。MTP の層 915MB を含む。MTP を使わなければ読まない）、n-gram の表（engram、`per_layer_token_embd`、Q8_0）だけの `…-00002-of-00002.gguf`（21.76GB）、`mmproj-BF16.gguf`（0.90GB）。合わせて約 53.1GB、置き場は `~/models/qwen4-35b-a3b/`（`QWEN4_MODEL_DIR` で変えられる）
 - 本体の専門家は、`n-cpu-moe`（前から N 層の専門家を RAM に置く。`QWEN4_N_CPU_MOE`、初めの値は 16）で VRAM と RAM に分ける。n-gram の表は `override-tensor = per_layer_token_embd=CPU` で VRAM に載せず、RAM（mmap）に置く（unsloth の手順。1 語ごとに表の数行しか読まない）
-- 128K ctx・Q8 の KV・flash-attn は unit の引数を引き継ぐ（unit は変えていない）。Router の引数は preset の節より勝つので、Qwen4 だけ ctx や KV の型を変えることはできない（1.1.1 で確かめた: 節に書いた `ctx-size` は無視された）。sampling は unsloth の勧める値（`temp 1.0`・`top-p 0.95`・`top-k 20`・`min-p 0.0`。thinking のとき。既定は thinking）を preset に書く。chat template は GGUF のもの。batch・ubatch は既定（512）
+- 128K ctx・Q8 の KV・flash-attn は unit の引数を引き継ぐ（Qwen4 のために unit は変えていない）。Router の引数は preset の節より勝つので、Qwen4 だけ ctx や KV の型を変えることはできない（1.1.1 で確かめた: 節に書いた `ctx-size` は無視された）。sampling は unsloth の勧める値（`temp 1.0`・`top-p 0.95`・`top-k 20`・`min-p 0.0`。thinking のとき。既定は thinking）を preset に書く。chat template は GGUF のもの。batch・ubatch は既定（512）
 - MTP の投機的デコード（`QWEN4_MTP_DRAFT_N_MAX`）は既定で切。出力の質は変わらないが、VRAM を使う（MTP の層 873MiB、draft の KV 約 320MiB（主の KV が q8_0 でも f16）と計算用。unsloth は約 2GB の余裕を見るよう書いている）。unsloth の約 1.3 倍は全部を GPU に置いたときの値で、ここでは専門家の約 4 割が RAM にある。速くなるかは実機で計るまで分からないので、入れたあとに試す（下の「MTP を試す手順」）
 - dekahamuntu には足さない（本人: dekahamuntu は art-studio で使うので chibihamuntu で動かす）。入れるかはホストの設定の `QWEN4_INSTALL` で決まる: chibihamuntu の env は `1`、dekahamuntu の env と設定ファイルのないホストは `0`（0 のホストでは、スクリプトの動きは前と同じ）
 - llama.cpp は build 12969 以降が要る（PR 33626 が、Qwen4-35B-A3B の語彙・chat template・parser を足した）。flake の llama.cpp は 1.1.1（build 12977）。スクリプトは `QWEN4_INSTALL=1` のとき、何も止める前に `llama-server --version` の `(build <数>` を見て、古ければ止まる（読めなければ注意を出して進む）。それより前の版でこの GGUF がどうなるか（読み込めない・読めても答えがおかしい）は確かめていないが、どちらにしてもサービスを止めて約 53GB を取る前に止め、先に switch してもらう。preset の Qwen4 の節に書く鍵は、0.6.0 の help にも全部ある
@@ -1106,7 +1147,23 @@ journalctl -k --since '1 hour ago' | grep -i xid
 
 #### dekahamuntu
 
-dekahamuntu も次の `home-manager switch`（`$USER@dekahamuntu`）で llama.cpp 1.1.1 になる。unit と preset は変わらない（`QWEN4_INSTALL=0`）。unit の引数と、`ai-mode` が使う Router の API（`/models`・`/models/load`・`/models/unload`）は、1.1.1 で同じように動くことを Mac で確かめた（2026-12-05。2 枚に分ける形と CUDA 版は確かめていない）。switch のあと、Flash-Next が読めて答えるのを確かめる:
+dekahamuntu も次の `home-manager switch`（`$USER@dekahamuntu`）で llama.cpp 1.1.1 になる。preset は変わらない（`QWEN4_INSTALL=0`）。unit の引数と、`ai-mode` が使う Router の API（`/models`・`/models/load`・`/models/unload`）は、1.1.1 で同じように動くことを Mac で確かめた（2026-12-05。2 枚に分ける形と CUDA 版は確かめていない）。
+
+unit（`qwen38.service`・`qwen38-dual.service`）には `--cors-origins https://dekahamuntu.tailded45d.ts.net:8443` の 1 行が足される（上の「[Tailscale Serve 越しの 403 と `--cors-origins`](#tailscale-serve-越しの-403-と---cors-originsllamacpp-111-以降issue-12)」。1.1.1 では、これがないと tailnet の 8443 が 403 になる）。`git pull` → switch のあと、unit だけを書き直す:
+
+```bash
+~/.config/nix-config/scripts/install-qwen38-ubuntu.sh --unit-only
+```
+
+qwen38 と qwen38-dual のうち動いているほうだけを起こし直す（載っているモデルは降りる）。ComfyUI には触らない。モデルが載っている・ComfyUI のキューが空でない・学習中なら、何も変えずに止まる（`--force` で確かめずに進む）。書き直したら、上の確かめ方を `https://dekahamuntu.tailded45d.ts.net:8443` に向けて流す。
+Mac の llama.cpp 0.6.0（build 11429）で、Router を `--models-preset … --jinja --cors-origins https://dekahamuntu.tailded45d.ts.net:8443 --agent` で起こし、`/props`・`/v1/models` が Host `127.0.0.1` でも Host `dekahamuntu.tailded45d.ts.net:8443` でも 200 を返すのを確かめた（2026-12-07。dekahamuntu の CUDA 版では試していない）。なので Router が起動するかについては、switch と `--unit-only` はどちらを先にしてもよい。勧める順は `git pull` → switch → `--unit-only` のまま。evil.example → 403 の確かめは switch（1.1.1）のあとでだけ意味がある。
+
+dekahamuntu では GPU 1 にふだん Qwen のモデルが載っているので、`--unit-only` は「降ろしていないモデルがあります」で止まることが多い。そのときはどちらか:
+
+- 先に降ろす: `curl -fsS -H 'Content-Type: application/json' -d '{"model":"<名前>"}' http://127.0.0.1:8080/models/unload` を流し、`curl -fsS http://127.0.0.1:8080/models | jq -r '.data[] | "\(.id) \(.status.value)"'` が `unloaded` になるまで待ってから流し直す（unload は降り終わる前に返る）
+- `--force` を付ける（モデルは降り、次の問いで読み込み直す）
+
+switch のあと、Flash-Next が読めて答えるのを確かめる:
 
 ```bash
 systemctl --user restart qwen38.service
