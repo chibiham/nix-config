@@ -5,7 +5,7 @@ updated: 2026-12-07
 assignee: agent
 goal:
   - text: "install-qwen38-ubuntu.sh に abliterated を入れるかの変数(0 か 1。既定 0。名前は実装で決める。案 QWEN4_ABLITERATED_INSTALL)があり、chibihamuntu.env だけ 1、dekahamuntu.env は 0。chibihamuntu の値で流すと preset の Qwen4 の節の後ろに [Qwen4-35B-A3B-abliterated-UD-Q6_K_XL] の節が入り、その節は model と mmproj のパスのほかは Qwen4 の節と同じ鍵・同じ値(override-tensor、n-cpu-moe、sampling、MTP の 2 行があるか)。dekahamuntu と設定ファイルのないホストでは入らない(tests/ のテストで確かめる)"
-    done: false
+    done: true
   - text: 取るのは SC117/Qwen4-35B-A3B-abliterated-UD-GGUF の revision d6cec190754f0c03e18b8e20bb48768f55ab6914 の本体 00001 だけで、aria2c に sha256 408243ac…c53e を付ける。00002 と mmproj は、issue 11 の置き場にあれば aria2c を呼ばず、sha256(537fac73…ba0e、db3ccef7…a70e)を確かめてから使い、00002 は abliterated の名前(…abliterated-UD-Q6_K_XL-00002-of-00002.gguf)のハードリンクで本体の隣に置く。無いときは sha256 つきで取る。流し直すと何も取り直さない(テストで確かめる)
     done: false
   - text: 変数が 0・1 以外のとき、すでにある共通のファイル(00002・mmproj)の sha256 が合わないとき、llama-server の build が 12969 より前のときは、サービスを止めない・何も取らない・リンクを作らないうちに失敗する(テストで確かめる)
@@ -61,3 +61,4 @@ goal:
 - 2026-12-07 15:12 [me] 完了条件の案を有効にした(ゴールのタスクにした)
 - 2026-12-07 15:12 [agent] 着手。install-qwen38-ubuntu.sh・tests/test_qwen4_install.py・hosts/ubuntu/*.env を読み、実装をサブエージェント(opus)に任せる
 - 2026-12-07 15:14 [agent] chibihamuntu の流す前の状態(1 回目、15:15 ごろ、読むだけ): Router の /models は Qwen4-35B-A3B-UD-Q6_K_XL が loaded(VRAM 21514/24576 MiB)、ほか 6 つは unloaded。ComfyUI は comfyui.service が inactive(8188 につながらない)。lora-train-* は無し。qwen38.service は active。preset は Qwen3.8 の 6 つ + Qwen4(n-cpu-moe = 16、MTP なし)でチェックアウトの書くものと同じ。~/models/qwen4-35b-a3b は 00001・00002・mmproj の 3 つ(53,114,309,152 バイト)、空き 778GB、llama-server は 1.1.1(build 12977)。モデルが載っているので、実装が済んだときにもう一度見て、まだ載っていれば流さずに本人に聞く
+- 2026-12-07 16:07 [agent] 完了条件 0 を済みにした: 変数は QWEN4_ABLITERATED_INSTALL(scripts/lib/ubuntu-host.sh の既定 0、chibihamuntu.env 1、dekahamuntu.env 0)。tests/test_qwen4_abliterated_install.py の HostsTests(env の値、dekahamuntu・設定ファイルのないホストでは節も SC117 の取得もない)と ChibihamuntuTests.test_preset_section_follows_qwen4_with_same_keys・test_n_cpu_moe_and_mtp_are_shared(Qwen4 の節のすぐ後ろに入り、model の行のほかは同じ鍵・同じ値・同じ順。MTP ありの 2 行も)で確かめた。python3 -m unittest -v tests/test_qwen4_abliterated_install.py は 20 件 ok(nix の bash 5.3.9)。節は qwen4_preset_section の 1 つの関数で 2 つとも書く
