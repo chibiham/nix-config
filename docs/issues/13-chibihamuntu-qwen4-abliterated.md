@@ -80,6 +80,7 @@ goal:
 - 2026-12-07 17:58 [agent] Bash 5.3.9をTEST_BASH・BASH_FOR_TESTSに明示しLC_ALL=C、BASE_REPO=git archive developで全312テストが成功(skipped=47)。新規モデルの取得・ハードリンク・再実行、共有ファイル不一致時の停止、ホスト別preset、元Qwen4・CORSとの比較を含む。追加CodexプロファイルのNix評価も成功。コード変更・コミットなし、実機のモデルload/unloadやサービス停止は行っていない。
 - 2026-12-07 17:58 [agent] レビュー結論: 差し戻す不具合0件、残してよい指摘0件、REVIEW_OK。追加で実機のHTTPS /modelsをGET(読むだけ)し、元Qwen4とabliteratedの両方を確認。abliteratedはloadedでn-cpu-moe=16・共有mmproj・override-tensor・CORSが指定どおり。推論の再実行や状態変更はせず、短い問いへの応答・VRAM/速度は既存の実装作業ログを根拠とした。
 - 2026-12-07 17:58 [agent] 実装レビュー(gpt-6.1-sol)が終わった: 差し戻す不具合 0 件、残してよい指摘 0 件。
+- 2026-12-07 17:58 [agent] develop に入れた(2 件、5013625)。origin/develop へ push した。worktree を片付けた
 
 ## エージェントの結果(2026-12-07 17:58)
 
