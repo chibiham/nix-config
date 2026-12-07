@@ -11,7 +11,7 @@ goal:
   - text: 変更の前(BASE_REPO=origin/develop)と比べて、unit の差は --cors-origins の 1 行だけ(chibihamuntu の qwen38.service、dekahamuntu の qwen38.service と qwen38-dual.service)で、preset と、止める・起こす・取得するコマンドは前と同じ。python3 -m unittest discover -s tests と shellcheck が通る
     done: false
   - text: llama.cpp 0.6.0 の llama-server が --cors-origins を受けて起動することを Mac の 0.6.0 で確かめてある(dekahamuntu で switch の前に unit を入れ替えても Router が起動する)。受けないと分かったら、switch のあとに流す順を手順に書き、古い版のホストでは Router が起動しなくならない形にする
-    done: false
+    done: true
   - text: chibihamuntu で unit を入れ替える前に、Router の /models(読み込まれているモデル)・ComfyUI の /queue・lora-train の unit を見て、モデルが読み込まれている・job がある・学習中のどれかなら、入れ替えずに止まって本人に聞く
     done: false
   - text: "chibihamuntu の unit の入れ替えで、ComfyUI を止めず、モデルを取りに行かず、preset を書き換えない: 入れ替えの前後で ~/.config/llama.cpp/qwen38-models.ini の sha256 が同じで、comfyui.service の状態(active か)が同じ"
@@ -51,3 +51,4 @@ goal:
 
 - 2026-12-07 10:07 [me] 完了条件の案を有効にした(ゴールのタスクにした)
 - 2026-12-07 10:09 [agent] 着手。方針: origin はホストの env(TAILSCALE_DNS_NAME。既定は空)から https://<名前>:<8443> を作る(tailscale の状態に頼らず、テストと --check と同じく checkout から決まる)。chibihamuntu の入れ替え用に install-qwen38-ubuntu.sh --unit-only(止めない・取らない・preset を書かない)を足す
+- 2026-12-07 10:11 [agent] 完了条件 3 を済みにした: Mac の ~/.nix-profile/bin/llama-server(version: 0.6.0 (build 11429, commit d812350))を Router の形で起こした: --models-preset <空の ini> --models-max 1 --host 127.0.0.1 --port 4560 --jinja --cors-origins https://dekahamuntu.tailded45d.ts.net:8443 --agent → 落ちずに listening、/health が返る。--help にも --cors-origins がある(env は LLAMA_ARG_CORS_ORIGINS)。Host を 127.0.0.1 と dekahamuntu.tailded45d.ts.net:8443、Origin をなし・同じ origin・https://evil.example の組で /props と /v1/models を叩くと全部 200(0.6.0 はサーバーで断らず、Access-Control-Allow-Origin に渡した origin を返すだけ)。なので dekahamuntu は switch の前に unit を入れ替えても Router は起動し、tailnet からも通る。evil.example が 403 になるのは 1.1.1 にしてから(switch のあと)
