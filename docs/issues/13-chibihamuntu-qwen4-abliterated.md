@@ -60,3 +60,4 @@ goal:
 
 - 2026-12-07 15:12 [me] 完了条件の案を有効にした(ゴールのタスクにした)
 - 2026-12-07 15:12 [agent] 着手。install-qwen38-ubuntu.sh・tests/test_qwen4_install.py・hosts/ubuntu/*.env を読み、実装をサブエージェント(opus)に任せる
+- 2026-12-07 15:14 [agent] chibihamuntu の流す前の状態(1 回目、15:15 ごろ、読むだけ): Router の /models は Qwen4-35B-A3B-UD-Q6_K_XL が loaded(VRAM 21514/24576 MiB)、ほか 6 つは unloaded。ComfyUI は comfyui.service が inactive(8188 につながらない)。lora-train-* は無し。qwen38.service は active。preset は Qwen3.8 の 6 つ + Qwen4(n-cpu-moe = 16、MTP なし)でチェックアウトの書くものと同じ。~/models/qwen4-35b-a3b は 00001・00002・mmproj の 3 つ(53,114,309,152 バイト)、空き 778GB、llama-server は 1.1.1(build 12977)。モデルが載っているので、実装が済んだときにもう一度見て、まだ載っていれば流さずに本人に聞く
