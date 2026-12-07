@@ -1,6 +1,8 @@
 ---
 status: todo
 created: 2026-12-07
+updated: 2026-12-07
+assignee: agent
 ---
 # llama.cpp 1.1.1 で tailnet の 8443 から Router が 403 になるのを直す(--agent のときの CORS)
 
