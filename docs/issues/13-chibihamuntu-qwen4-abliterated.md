@@ -3,6 +3,29 @@ status: todo
 created: 2026-12-07
 updated: 2026-12-07
 assignee: agent
+goal:
+  - text: "install-qwen38-ubuntu.sh に abliterated を入れるかの変数(0 か 1。既定 0。名前は実装で決める。案 QWEN4_ABLITERATED_INSTALL)があり、chibihamuntu.env だけ 1、dekahamuntu.env は 0。chibihamuntu の値で流すと preset の Qwen4 の節の後ろに [Qwen4-35B-A3B-abliterated-UD-Q6_K_XL] の節が入り、その節は model と mmproj のパスのほかは Qwen4 の節と同じ鍵・同じ値(override-tensor、n-cpu-moe、sampling、MTP の 2 行があるか)。dekahamuntu と設定ファイルのないホストでは入らない(tests/ のテストで確かめる)"
+    done: false
+  - text: 取るのは SC117/Qwen4-35B-A3B-abliterated-UD-GGUF の revision d6cec190754f0c03e18b8e20bb48768f55ab6914 の本体 00001 だけで、aria2c に sha256 408243ac…c53e を付ける。00002 と mmproj は、issue 11 の置き場にあれば aria2c を呼ばず、sha256(537fac73…ba0e、db3ccef7…a70e)を確かめてから使い、00002 は abliterated の名前(…abliterated-UD-Q6_K_XL-00002-of-00002.gguf)のハードリンクで本体の隣に置く。無いときは sha256 つきで取る。流し直すと何も取り直さない(テストで確かめる)
+    done: false
+  - text: 変数が 0・1 以外のとき、すでにある共通のファイル(00002・mmproj)の sha256 が合わないとき、llama-server の build が 12969 より前のときは、サービスを止めない・何も取らない・リンクを作らないうちに失敗する(テストで確かめる)
+    done: false
+  - text: 変更の前(BASE_REPO=origin/develop)と比べて、変数が 0 の形(dekahamuntu、設定ファイルのないホスト、chibihamuntu に 0 を渡したとき)は unit・preset・流すコマンド・出力が同じ。chibihamuntu の既定では、差は abliterated の分(preset の節 1 つ、本体の取得、sha256 の確かめとリンク)だけで、qwen38.service は --cors-origins の行を含めて同じ。python3 -m unittest discover -s tests(bash 4 以降)と shellcheck -x が通る
+    done: false
+  - text: home/common.nix に abliterated の codex のプロファイル(Qwen3.8 の Uncensored 版と同じ形。例 codex -p qwen-local-qwen4-abliterated)があり、4 構成の nix eval と nix fmt の確かめが通る。Pi・Qwen Code の一覧には足さない(元の Qwen4 と同じ扱い)
+    done: false
+  - text: docs/ubuntu-server.md の Qwen4 の節に、abliterated の入れ方・選び方(Web UI・codex・API のモデル名)・外し方(変数を 0 にして流す。消してよいのは本体 00001 と abliterated の名前の 00002 で、元の 00002・mmproj は消さない)が書いてあり、hosts/ubuntu/README.md の表と CLAUDE.md の scripts の行にも変数がある
+    done: false
+  - text: chibihamuntu で流す前に、Router の /models・ComfyUI の /queue・lora-train-*.service・いまの ~/.config/llama.cpp/qwen38-models.ini を見て作業ログに書く。モデルが載っている・job がある・学習中のどれか、または、いまの preset がチェックアウトの書くもの(abliterated の節を除く)と違う(本人が n-cpu-moe などを変えている)なら、流さずに止まって本人に聞く
+    done: false
+  - text: "chibihamuntu に本体 00001(30,450,999,392 バイト、sha256 408243acd4cf5ac1f1c9c41086cd64b32d96560347fd5c5685a4dc554497c53e)が置かれ、abliterated の名前の 00002 は元の Qwen4 の 00002 と同じ inode(sha256 537fac73…ba0e)、preset の mmproj は sha256 db3ccef7…a70e のファイルを指す。モデルの置き場の使用量の増えは約 30.5GB(00002・mmproj を 2 重に持っていない)"
+    done: false
+  - text: 入れたあとの chibihamuntu で、preset の前からある節(Qwen3.8 の 6 つと Qwen4)は入れる前と 1 文字も変わらず、qwen38.service に --cors-origins https://chibihamuntu.tailded45d.ts.net:8443 が残り、tailnet の 8443 の /v1/models が 200 で Qwen4-35B-A3B-abliterated-UD-Q6_K_XL を含む
+    done: false
+  - text: Router で abliterated を読み込むと loaded になり、短い問いに答えが返る。読み込んだあとの VRAM(nvidia-smi の memory.used)・速さ(timings の prompt_per_second と predicted_per_second)・そのときの n-cpu-moe を作業ログに書く。そのあと元の Qwen4-35B-A3B-UD-Q6_K_XL も読み込めて答えが返り、journalctl -k に新しい Xid がない
+    done: false
+  - text: 確かめのあと Router のモデルは全部 unloaded で、comfyui.service と qwen38.service の状態(active か)が流す前と同じ。変更は全部 commit してあり(develop へは subako が入れる)、最後の報告に本人がすること(chibihamuntu の git pull、Mac の home-manager switch で codex のプロファイルが入ること)が書いてある
+    done: false
 ---
 # chibihamuntu の Router に Qwen4-35B-A3B abliterated(SC117 の UD-Q6_K_XL)を足す
 
@@ -32,3 +55,7 @@ assignee: agent
 - スクリプトのテストか dry-run で、chibihamuntu の値のとき preset に abliterated の節が入り、ほかのホストでは入らない
 - chibihamuntu に abliterated の本体が置かれ、00002・mmproj は取り直さずに使っている(sha256 が上の値と合う)
 - Router の `/models` に abliterated のモデルが出て、読み込んで短い問いに答えが返る(VRAM と速さを作業ログに書く)。読み込みのあと Qwen4 の元のモデルも今まで通り読める
+
+## 作業ログ
+
+- 2026-12-07 15:12 [me] 完了条件の案を有効にした(ゴールのタスクにした)
