@@ -59,3 +59,4 @@ goal:
 ## 作業ログ
 
 - 2026-12-07 15:12 [me] 完了条件の案を有効にした(ゴールのタスクにした)
+- 2026-12-07 15:12 [agent] 着手。install-qwen38-ubuntu.sh・tests/test_qwen4_install.py・hosts/ubuntu/*.env を読み、実装をサブエージェント(opus)に任せる
