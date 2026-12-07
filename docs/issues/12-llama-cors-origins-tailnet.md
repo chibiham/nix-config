@@ -87,3 +87,32 @@ goal:
 コード変更・コミット・サービス操作なし。作業ログ記録済み。
 
 REVIEW_OK
+
+## エージェントの結果(2026-12-07 10:57)
+
+chibihamuntu の 8443 は恒久対応に入れ替え済みで、tailnet から `/props` と `/v1/models` が 200、`Origin: https://evil.example` は 403 です。応急の drop-in は消しました。変更は `agent/12` に commit(15caa02)済みで、origin の develop へはこのあと subako が入れます(まだ入っていません)。
+
+## 変えたこと
+
+- **origin の決め方**: ホストの env に `TAILSCALE_DNS_NAME` を足し(既定は空)、`install-qwen38-ubuntu.sh` が `--cors-origins https://<名前>:8443` を 1 行だけ unit に足します。`tailscale status` には聞きません。unit がチェックアウトだけで決まり、テストできるためです。
+- **入る値**: chibihamuntu は `qwen38.service` に `https://chibihamuntu.tailded45d.ts.net:8443`、dekahamuntu は `qwen38.service` と `qwen38-dual.service` に `https://dekahamuntu.tailded45d.ts.net:8443`。`--agent` はそのまま、`*` は入りません。
+- **決まらないとき**: 値が空・設定ファイルがないホストでは付けず、unit は前と同じです。形が違う値は注意を出して付けずに進み、Router は起動します。
+- **`--unit-only [--force]` を足した**: 止めず・取らず・preset を書かずに unit だけ書き直します。書く前に Router のモデル・ComfyUI のキュー・LoRA 学習を見て、どれかに当たれば何も変えずに止まります。起こし直すのは動いている unit だけです。
+- **文書**: `docs/ubuntu-server.md` に CORS の節を足し、「dekahamuntu」の節を今の形に直しました。`hosts/ubuntu/README.md` の表と `CLAUDE.md` も直しています。
+
+## 確かめたこと
+
+- **テスト**: `python3 -m unittest discover -s tests` は、origin/develop と比べる形でも比べない形でも全部通りました(292 件)。shellcheck は指摘なしです。
+- **変更の前との差**: unit の差は `--cors-origins` の 1 行だけで、preset・流すコマンド・出力は同じです。
+- **chibihamuntu の入れ替え**(2026-12-07 01:47 UTC): 直前にモデルが 7 つとも `unloaded`、ComfyUI は停止中、lora-train なしを確かめてから流しました。preset の sha256 と `comfyui.service` の状態(inactive)は前後で同じです。
+- **llama.cpp 0.6.0**: Mac の 0.6.0 は `--cors-origins` を受けて起動します。ただし 0.6.0 はサーバーで断らないので、`evil.example` が 403 になるのは 1.1.1 にしてからです。いまの dekahamuntu は `evil.example` にも 200 を返します。
+
+テストについて一点。macOS の bash 3.2 のままだと `tests/test_case_fan_control.py` の 93 件が落ちます。bash 4 以降が要るテストで、origin/develop でも同じです。上の結果は PATH の先頭に bash 5.3 を置いて流したものです。
+
+## 本人がすること
+
+**dekahamuntu**(subako が develop を push したあと):
+
+1. `cd ~/.config/nix-config && git pull`
+2. `nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config#$USER@dekahamuntu`(llama.cpp が 1.1.1 になる)
+3. `~/.config/nix-config/scripts/install-qwen38-ub…
