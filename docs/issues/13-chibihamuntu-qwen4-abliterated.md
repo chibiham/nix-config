@@ -101,3 +101,48 @@ goal:
 コード変更・コミットなし。作業ログ記録済み。
 
 REVIEW_OK
+
+## エージェントの結果(2026-12-07 17:58)
+
+chibihamuntu の Router に `Qwen4-35B-A3B-abliterated-UD-Q6_K_XL` が入り、読み込んで答えが返るところまで確かめました。完了条件は 11 個とも印を付けてあります。
+
+## 入れたもの
+
+- **変数**: `QWEN4_ABLITERATED_INSTALL`(既定 0、`chibihamuntu.env` だけ 1、`dekahamuntu.env` は 0)。
+- **ファイル**: 新しく取ったのは本体 00001(30,450,999,392 バイト)だけです。00002 は元の Qwen4 の 00002 のハードリンク(同じ inode、リンク数 2)、mmproj は同じファイルを指します。置き場の増えは本体ちょうどの 30.45GB でした。
+- **sha256**: 3 つとも issue の値と合っています(実機で `sha256sum` を流して確かめました)。
+- **preset**: 前からある 7 つの節は 1 バイトも変わらず、末尾に abliterated の節が 1 つ付いただけです。`n-cpu-moe` と MTP は Qwen4 と共有で、別の値にはできません。
+- **unit**: `qwen38.service` は流す前と同じで、`--cors-origins https://chibihamuntu.tailded45d.ts.net:8443` も残っています。tailnet の 8443 の `/v1/models` は 200 で新しいモデルを含みます。
+- **codex**: `codex -p qwen-local-qwen4-abliterated` を足しました。Pi・Qwen Code・omp の一覧には足していません。
+
+## 実機で計った値
+
+`n-cpu-moe = 16`、MTP なし、ComfyUI は止まっている状態で、短い問いを 1 回ずつ流した値です。
+
+| | abliterated | 元の Qwen4 |
+|---|---|---|
+| 読み込みの時間 | 100 秒 | 94 秒 |
+| VRAM(読み込んだあと → 答えのあと) | 21,456 → 21,474 MiB | 21,456 → 21,474 MiB |
+| 入力の速さ(31 トークン) | 79.2 tok/s | 36.0 tok/s |
+| 生成の速さ | 48.9 tok/s | 52.4 tok/s |
+
+- Xid は流す前も後も 0 件です。
+- 長い問い(数万トークン)のあとの VRAM の一番高いところは計っていません。
+- どちらのモデルの答えにも、簡体字やハングルなどが 1〜2 か所まじっていました。元の Qwen4 でも出るので abliteration のせいではなさそうですが、原因は調べていません。
+
+## 実機のいまの状態
+
+- Router のモデルは 8 つとも unloaded です。流す前に載っていた Qwen4 は降ろしたままなので、使うときは読み込み直してください。
+- `comfyui.service` は inactive、`qwen38.service` は active で、流す前と同じです。
+- `~/.config/nix-config` は触っていません。スクリプトは一時ディレクトリに写して流し、その写しは消しました。
+- `~/tmp/issue13-before/`(流す前の preset と unit の控え)と `~/tmp/issue13-install.log` は残してあります。要らなければ消してください。
+
+## 本人がすること
+
+1. **chibihamuntu で `git pull`**: develop に入ったあと、`cd ~/.config/nix-config && git pull`。スクリプトを流し直す必要はありません。
+2. **Mac で `home-manager switch`**: `codex -p qwen-local-qwen4-abliterated` のプロファイルが入ります。
+
+## 気づいたこと(今回は直していません)
+
+- **sha256 の確かめの時間**: スクリプトは流すたびに、止める前に 00002(21.76GB)と mmproj の sha256 を確かめます。ページキャッシュに載っていないと 1 分前後かかる見積もりです(22GB だけを計った値ではありません)。
+- **テストのロケール**: この Mac で `LANG=ja_JP.UTF-8` のまま nix の ba…
