@@ -50,3 +50,4 @@ goal:
 ## 作業ログ
 
 - 2026-12-07 10:07 [me] 完了条件の案を有効にした(ゴールのタスクにした)
+- 2026-12-07 10:09 [agent] 着手。方針: origin はホストの env(TAILSCALE_DNS_NAME。既定は空)から https://<名前>:<8443> を作る(tailscale の状態に頼らず、テストと --check と同じく checkout から決まる)。chibihamuntu の入れ替え用に install-qwen38-ubuntu.sh --unit-only(止めない・取らない・preset を書かない)を足す
