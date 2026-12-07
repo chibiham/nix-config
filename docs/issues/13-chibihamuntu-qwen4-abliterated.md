@@ -78,3 +78,4 @@ goal:
 - 2026-12-07 17:53 [agent] 差分の重要経路を確認。SC117のrevision・本体sha256は指定どおり。既存の00002・mmprojは停止前に検証し、同一inodeは1回だけ検証、取得済みの共有ファイルは再取得しない。presetは元Qwen4と同じ関数・同じ設定で追加、unit生成とCORSは変更なし。現時点で具体的な差し戻し不具合は見つかっていない。
 - 2026-12-07 17:55 [agent] 追加Codexプロファイルのnix eval(--offline・lock更新なし)成功。全312テストをdevelopの一時展開と比較して実行したが、こちらの起動がmacOS標準Bashになり、未変更のcase-fanスクリプトがmapfile未対応で失敗。Bash 5を明示して検証を完了する。Qwen系の失敗はこの実行では出ていない。
 - 2026-12-07 17:58 [agent] Bash 5.3.9をTEST_BASH・BASH_FOR_TESTSに明示しLC_ALL=C、BASE_REPO=git archive developで全312テストが成功(skipped=47)。新規モデルの取得・ハードリンク・再実行、共有ファイル不一致時の停止、ホスト別preset、元Qwen4・CORSとの比較を含む。追加CodexプロファイルのNix評価も成功。コード変更・コミットなし、実機のモデルload/unloadやサービス停止は行っていない。
+- 2026-12-07 17:58 [agent] レビュー結論: 差し戻す不具合0件、残してよい指摘0件、REVIEW_OK。追加で実機のHTTPS /modelsをGET(読むだけ)し、元Qwen4とabliteratedの両方を確認。abliteratedはloadedでn-cpu-moe=16・共有mmproj・override-tensor・CORSが指定どおり。推論の再実行や状態変更はせず、短い問いへの応答・VRAM/速度は既存の実装作業ログを根拠とした。
