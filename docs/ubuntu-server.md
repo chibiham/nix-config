@@ -1178,6 +1178,17 @@ ls -li ~/models/qwen4-35b-a3b/   # 2 つの 00002 の inode（左の数）が同
 - Pi・Qwen Code・omp の一覧には足していない（元の Qwen4 と同じ扱い）
 - 確かめ方は上の「確かめ方」の `M=` を `Qwen4-35B-A3B-abliterated-UD-Q6_K_XL` にする
 
+実機で計った値（2026-12-07（日本時間）、chibihamuntu（RTX 3090 24GB）、llama.cpp 1.1.1（build 12977）、`n-cpu-moe = 16`、MTP なし、ComfyUI は止まっている状態）:
+
+- 入れたとき: 本体の取得は aria2c の平均 100MiB/s で、スクリプト全体は約 7 分。置き場（`~/models/qwen4-35b-a3b`）の増えは 30,450,999,392 バイト（本体ちょうど）。2 つの 00002 は同じ inode（リンクの数 2）
+- 止める前の sha256 の確かめ（00002 と mmproj）は、ページキャッシュに載っていれば速い。載っていないとき、置き場の 5 つの gguf（約 105GB ぶん。ハードリンクは 2 回読む）を `sha256sum` で読むのに 4 分 50 秒かかった。ここから、22GB なら 1 分前後と見積もる（22GB だけを計ってはいない）
+- `POST /models/load` から loaded まで 100 秒（元の Qwen4 は 94 秒）
+- VRAM（`nvidia-smi` の memory.used）: 読み込んだあと 21,456 MiB、短い問い（31 トークンの入力、448 トークンの出力）のあと 21,474 MiB / 24,576 MiB。元の Qwen4 も同じ値（21,456 → 21,474 MiB）
+- 速さ（timings）: 入力 79.2 tok/s（31 トークンだけなので目安）、生成 48.9 tok/s。元の Qwen4 は同じ問いで入力 36.0 tok/s、生成 52.4 tok/s（どちらも 1 回だけ計った値）
+- RAM: 子プロセスの RSS は 30.3GB（うち RssFile 29.5GB）
+- `journalctl -k` に Xid なし
+- 短い問い 1 つだけの値で、長い問い（数万トークン）のあとの VRAM の一番高いところは計っていない（計るなら上の「確かめ方」と同じやり方で）
+
 外し方: `hosts/ubuntu/chibihamuntu.env` の `QWEN4_ABLITERATED_INSTALL` を `0` にして（一度だけなら `QWEN4_ABLITERATED_INSTALL=0` を付けて）`install-qwen38-ubuntu.sh` を流す。preset から abliterated の節が消える。ファイルは消さないので、空けるなら次の 2 つを手で消す。元の 2 つ目（`Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf`）と `mmproj-BF16.gguf` は Qwen4 が使うので消さない。abliterated の名前の 2 つ目はハードリンクなので、消しても元は残る（空くのは本体の約 30.5GB）。
 
 ```bash
