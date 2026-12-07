@@ -1,6 +1,8 @@
 ---
 status: todo
 created: 2026-12-07
+updated: 2026-12-07
+assignee: agent
 ---
 # chibihamuntu の Router に Qwen4-35B-A3B abliterated(SC117 の UD-Q6_K_XL)を足す
 
