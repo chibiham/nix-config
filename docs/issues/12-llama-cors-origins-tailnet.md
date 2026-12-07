@@ -3,6 +3,25 @@ status: todo
 created: 2026-12-07
 updated: 2026-12-07
 assignee: agent
+goal:
+  - text: "install-qwen38-ubuntu.sh が書く unit に、そのホストの 8443 の origin だけが --cors-origins として入る: chibihamuntu は qwen38.service に https://chibihamuntu.tailded45d.ts.net:8443、dekahamuntu は qwen38.service と qwen38-dual.service の両方に https://dekahamuntu.tailded45d.ts.net:8443。--agent は残り、* やほかの origin は入らない(tests/ のテストで確かめる)"
+    done: false
+  - text: origin が決まらないホスト(設定ファイルのないホスト、値が空・読めないとき)では、--cors-origins を付けず unit は前と同じになり、スクリプトは失敗せず Router を起こす(テストで確かめる)
+    done: false
+  - text: 変更の前(BASE_REPO=origin/develop)と比べて、unit の差は --cors-origins の 1 行だけ(chibihamuntu の qwen38.service、dekahamuntu の qwen38.service と qwen38-dual.service)で、preset と、止める・起こす・取得するコマンドは前と同じ。python3 -m unittest discover -s tests と shellcheck が通る
+    done: false
+  - text: llama.cpp 0.6.0 の llama-server が --cors-origins を受けて起動することを Mac の 0.6.0 で確かめてある(dekahamuntu で switch の前に unit を入れ替えても Router が起動する)。受けないと分かったら、switch のあとに流す順を手順に書き、古い版のホストでは Router が起動しなくならない形にする
+    done: false
+  - text: chibihamuntu で unit を入れ替える前に、Router の /models(読み込まれているモデル)・ComfyUI の /queue・lora-train の unit を見て、モデルが読み込まれている・job がある・学習中のどれかなら、入れ替えずに止まって本人に聞く
+    done: false
+  - text: "chibihamuntu の unit の入れ替えで、ComfyUI を止めず、モデルを取りに行かず、preset を書き換えない: 入れ替えの前後で ~/.config/llama.cpp/qwen38-models.ini の sha256 が同じで、comfyui.service の状態(active か)が同じ"
+    done: false
+  - text: chibihamuntu で、恒久対応の unit に入れ替えて応急の drop-in(qwen38.service.d/cors-origins.conf)を消したあと、systemctl --user cat qwen38.service に drop-in がなく ExecStart に --cors-origins があり、tailnet から https://chibihamuntu.tailded45d.ts.net:8443/props と /v1/models が 200(Origin なしと同じ origin)、Origin https://evil.example は 403
+    done: false
+  - text: docs/ubuntu-server.md の qwen38 の節に、1.1.1 からの CORS の扱い(--agent のとき既定が localhost になること、--cors-origins に渡す値とその決め方、* に戻さない理由)が書いてあり、「dekahamuntu」の節の「unit と preset は変わらない」が今の形に直っている。env に変数を足したなら hosts/ubuntu/README.md の表にもある
+    done: false
+  - text: "変更が origin の develop に入っていて、最後の報告に本人がすること(dekahamuntu: git pull → switch → 流すスクリプトと、そのとき止まるもの → 8443 の /props が 200・evil.example が 403 の確かめ方)が書いてある"
+    done: false
 ---
 # llama.cpp 1.1.1 で tailnet の 8443 から Router が 403 になるのを直す(--agent のときの CORS)
 
@@ -27,3 +46,7 @@ assignee: agent
 - スクリプトが書く unit(chibihamuntu と dekahamuntu の両方の値で)に、そのホストの 8443 の origin だけが `--cors-origins` として入る(テストか、スクリプトの dry-run・生成物の diff で確かめる)
 - chibihamuntu で、恒久対応の unit に入れ替えて drop-in を消したあとも、tailnet から `https://chibihamuntu.tailded45d.ts.net:8443/props` と `/v1/models` が 200、Origin `https://evil.example` は 403
 - 本人がすることが issue に書いてある(dekahamuntu の switch のあとに流すもの)
+
+## 作業ログ
+
+- 2026-12-07 10:07 [me] 完了条件の案を有効にした(ゴールのタスクにした)
