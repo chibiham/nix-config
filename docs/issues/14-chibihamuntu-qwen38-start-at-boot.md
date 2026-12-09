@@ -1,15 +1,15 @@
 ---
 status: doing
 created: 2026-12-09
-goal:
-  - text: "chibihamuntu で qwen38.service が起動のたびに立ち上がる(default.target から。ホストごとの設定で、dekahamuntu の今の形は変えない)"
-    done: false
-  - text: "LoRA 学習・ai-mode と qwen38・comfyui の排他(Conflicts=)と、学習の前にモデルを下ろす動きは弱めない。学習で止まった qwen38 が学習のあとに戻るかを調べて issue に書く"
-    done: false
-  - text: "実機への入れ方(sudo の要否)が docs/ubuntu-server.md などに書いてあり、テスト(tests/)と shellcheck が通り、origin の develop に入っている。エージェントは実機に入れない"
-    done: false
 updated: 2026-12-09
 assignee: agent
+goal:
+  - text: chibihamuntu で qwen38.service が起動のたびに立ち上がる(default.target から。ホストごとの設定で、dekahamuntu の今の形は変えない)
+    done: true
+  - text: LoRA 学習・ai-mode と qwen38・comfyui の排他(Conflicts=)と、学習の前にモデルを下ろす動きは弱めない。学習で止まった qwen38 が学習のあとに戻るかを調べて issue に書く
+    done: false
+  - text: 実機への入れ方(sudo の要否)が docs/ubuntu-server.md などに書いてあり、テスト(tests/)と shellcheck が通り、origin の develop に入っている。エージェントは実機に入れない
+    done: false
 ---
 # chibihamuntu: qwen38(Qwen4)を起動のたびに立ち上げる
 
@@ -37,3 +37,4 @@ assignee: agent
 - 2026-12-09 21:01 [agent] 実機を読んだ(ssh、読むだけ)。chibihamuntu: qwen38.service は WantedBy=comfyui.service・enabled、印は comfyui.service.wants/ だけ(2026-12-07 08:42)、comfyui.service は disabled、Linger=yes。2026-12-05 までの起動では qwen38 が default.target の前に起きていた(journal)が、12-07 の install-qwen38 の disable→enable で default.target.wants の印が消えた(default.target.wants の更新 12-07 00:14)。dekahamuntu は WantedBy=default.target・default.target.wants に印。方針: chibihamuntu.env と既定を default.target にし、--unit-only が [Install] だけの違いなら Router を起こし直さず、enable の印を WantedBy に合わせ直す(reenable)。実装はサブエージェント(opus・medium)へ
 - 2026-12-09 21:01 [agent] 学習のあと qwen38 が戻るかを調べた(chibihamuntu の ~/ai 09470869、読むだけ): lora-train は一時 unit の Conflicts=comfyui.service qwen38.service applio.service で止めるだけで戻さない。戻すのは lora-auto・lora-charactor の restore_comfy()=`ai-mode comfy`(comfyui と qwen38 を起こす)だが、chibihamuntu には学習専用モードの印 ~/.local/state/lora-auto/no-comfy(2026-10-11)があり、restore_comfy は何もしない。なので学習のあと qwen38 は戻らない(journal: 12-05 16:14:19 に lora-train-charactor-sdxl-tatsumaki_chise が始まって qwen38 が止まり、次に起きたのは 12-07 00:00:37 の手の作業)。default.target にしても同じで、戻るのは次の起動か手(systemctl --user start qwen38 / ai-mode qwen)
 - 2026-12-09 21:51 [agent] 実装が commit まで済んだ(agent/14 の c73e18a・8d9b20c。サブエージェント opus・medium、差分は自分で読んだ)。自分で流し直した確かめ: bash 5.3.20 で `python3 -m unittest discover -s tests` 330 件 OK(skip 60)、BASE_REPO(origin/develop ae8f3b0 を git archive で /tmp に出した木)つきで 330 件 OK(skip 51)。shellcheck -x は変えた 3 ファイルで rc=0(全部に流すと bootstrap*.sh の SC2088 が 2 つ出るが、変更前の木でも同じ)。nix eval 4 構成 rc=0、nixfmt --check home/linux.nix rc=0。実機の unit の中身(ssh で読んだもの)を手元のにせの環境に置いて --unit-only を流すと、差は WantedBy の 1 行だけで、流すのは daemon-reload と reenable qwen38.service だけ(Router は起こし直さない)。docs の経緯の 2 行が推測を言い切っていたので、直しをサブエージェントに戻した
+- 2026-12-09 21:51 [agent] 完了条件 0 を済みにした: リポジトリの側は済み(agent/14 の c73e18a)。hosts/ubuntu/chibihamuntu.env の QWEN_WANTED_BY を default.target に(既定 scripts/lib/ubuntu-host.sh も同じ値に。dekahamuntu.env と home/hosts/ は差分なし)。確かめ: にせの環境で新旧の導入を流して unit を比べ、chibihamuntu の qwen38.service は `-WantedBy=comfyui.service` / `+WantedBy=default.target` の 1 行だけ、dekahamuntu の qwen38.service・qwen38-dual.service は同じ。実機の unit の中身(ssh で読んだ)を置いて `--unit-only` を流すと、差はその 1 行、流すのは daemon-reload と reenable qwen38.service だけで、印は comfyui.service.wants → default.target.wants に移り、2 回目は何もしない。systemd 255 の man で reenable=disable+enable(disable は印を全部消す)を読んだ。まだ確かめていないこと: 実機には入れていない(入れるのは執事。`git pull` → `scripts/install-qwen38-ubuntu.sh --unit-only`、sudo なし)。実機の再起動で上がるかも見ていない
