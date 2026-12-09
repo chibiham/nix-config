@@ -30,3 +30,7 @@ assignee: agent
 - `ai-mode comfy` の「qwen38 は WantedBy=comfyui.service で一緒に起動する」などのコメントと文書(`docs/ubuntu-server.md` など)を合わせる
 - LoRA 学習が qwen38 を止めたあと、学習が終わったら戻るか(戻らないなら戻す道があるか)を調べて書く。直すかは本人に聞く(この issue の範囲は起動時)
 - 実機への入れ方(sudo が要らなければ執事が流す)を書く。エージェントは実機に入れない
+
+## 作業ログ
+
+- 2026-12-09 20:58 [agent] 着手。QWEN_WANTED_BY(chibihamuntu.env:149 が comfyui.service、ubuntu-host.sh:124 の既定も同じ、dekahamuntu.env:127 は default.target)と、home/linux.nix の ai-mode・LoRA 学習の排他を読むところから
