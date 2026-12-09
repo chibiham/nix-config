@@ -34,3 +34,4 @@ assignee: agent
 ## 作業ログ
 
 - 2026-12-09 20:58 [agent] 着手。QWEN_WANTED_BY(chibihamuntu.env:149 が comfyui.service、ubuntu-host.sh:124 の既定も同じ、dekahamuntu.env:127 は default.target)と、home/linux.nix の ai-mode・LoRA 学習の排他を読むところから
+- 2026-12-09 21:01 [agent] 実機を読んだ(ssh、読むだけ)。chibihamuntu: qwen38.service は WantedBy=comfyui.service・enabled、印は comfyui.service.wants/ だけ(2026-12-07 08:42)、comfyui.service は disabled、Linger=yes。2026-12-05 までの起動では qwen38 が default.target の前に起きていた(journal)が、12-07 の install-qwen38 の disable→enable で default.target.wants の印が消えた(default.target.wants の更新 12-07 00:14)。dekahamuntu は WantedBy=default.target・default.target.wants に印。方針: chibihamuntu.env と既定を default.target にし、--unit-only が [Install] だけの違いなら Router を起こし直さず、enable の印を WantedBy に合わせ直す(reenable)。実装はサブエージェント(opus・medium)へ
