@@ -1,0 +1,23 @@
+---
+status: todo
+created: 2026-12-09
+---
+# chibihamuntu: qwen38(Qwen4)を起動のたびに立ち上げる
+
+## 内容
+
+本人(2026-12-09、原文):「chibiのqwen4がデフォルトで上がるようにしてほしい。」
+
+## いまの形(2026-12-09 に執事が見た)
+
+- 2026-12-09 に chibihamuntu を再起動したら、qwen38.service(llama.cpp の router。Qwen4-35B-A3B を含む)が立ち上がらなかった。unit は enabled だが `WantedBy=comfyui.service`(`scripts/install-qwen38-ubuntu.sh` の `QWEN_WANTED_BY`)で、chibihamuntu の comfyui.service は disabled なので、起動時に何も引っぱらない。執事が手で `systemctl --user start qwen38` して戻した
+- dekahamuntu の qwen38.service は `WantedBy=default.target` で、起動時に立ち上がっている
+- 使っているもの: melomemo の setlist_stock(knowledges)が `https://chibihamuntu.tailded45d.ts.net:8443`(Tailscale Serve → 127.0.0.1:8080)の `Qwen4-35B-A3B-UD-Q6_K_XL` を 30 分おきに呼ぶ。qwen38 が止まっているとセトリ取りが失敗する
+- chibihamuntu では art-studio(学習)・lora-charactor などの LoRA 学習も動く。`home/linux.nix` の `ai-mode` と LoRA 学習(`lora-train-*.service`)は qwen38・comfyui と Conflicts= で排他にしている。この排他と、学習の前にモデルを下ろす動き(`unload_qwen_models`)は弱めない
+
+## 進め方
+
+- chibihamuntu でも qwen38.service が `default.target` から起動するようにする(ホストごとの設定で。dekahamuntu の今の形は変えない)
+- `ai-mode comfy` の「qwen38 は WantedBy=comfyui.service で一緒に起動する」などのコメントと文書(`docs/ubuntu-server.md` など)を合わせる
+- LoRA 学習が qwen38 を止めたあと、学習が終わったら戻るか(戻らないなら戻す道があるか)を調べて書く。直すかは本人に聞く(この issue の範囲は起動時)
+- 実機への入れ方(sudo が要らなければ執事が流す)を書く。エージェントは実機に入れない
