@@ -120,8 +120,9 @@ unset _ubuntu_host_repo
 # n-cpu-moeを使うモデルでは、エキスパートをGPUに置く重い層が後ろに固まるので、半々（1,1）にすると後ろのGPUに寄る
 : "${LLM_DUAL_TENSOR_SPLIT:=}"
 
-# qwen38.serviceを何と一緒に起動するか（同じGPUならcomfyui.service、別GPUならdefault.target）
-: "${QWEN_WANTED_BY:=comfyui.service}"
+# qwen38.serviceの [Install] の WantedBy=。既定の default.target は起動のたびに立ち上げる（Routerはモデル未ロードならVRAMを使わない）。
+# comfyui.service にするとComfyUIに連れて起動する（ComfyUIが enabled のときだけ起動時に上がる）
+: "${QWEN_WANTED_BY:=default.target}"
 # 導入時にComfyUIを止めるか（同じGPUを取り合う構成だけ1）
 : "${QWEN_STOP_COMFY_ON_INSTALL:=1}"
 # llama-server（Router）の --sleep-idle-seconds。この秒数だけ使われなかったモデルを降ろしてVRAMを空ける

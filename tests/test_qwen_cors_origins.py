@@ -21,7 +21,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_comfyui_instances import (  # noqa: E402
-    BASE_REPO, REPO, Sandbox, added_and_removed_lines, base_script_has, cors_line,
+    BASE_REPO, REPO, Sandbox, added_and_removed_lines, base_script_has, cors_line, restore_base_wanted_by,
+    wanted_by_change,
 )
 from test_qwen4_install import FAKE_LLAMA_SERVER, NEW_VERSION  # noqa: E402
 
@@ -189,7 +190,8 @@ class EnvFileWithoutValueTests(Base):
                 self.assertIn(["systemctl", "--user", "start", "qwen38.service"], sb.calls("systemctl"))
                 self.assertEqual(unit, expected)
                 if base_unit is not None:
-                    self.assertEqual(unit, base_unit)
+                    # WantedBy= の 1 行（issue 14）だけは前の値から変わっていてよい
+                    self.assertEqual(restore_base_wanted_by(unit, "chibihamuntu"), base_unit)
 
 
 class UnitOnlyTests(Base):
@@ -456,12 +458,15 @@ class SameAsBeforeTests(unittest.TestCase):
         new, old = self.run_both(host)
         self.assertEqual(new[0], 0, new[1] + new[2])
         self.assertEqual(sorted(new[3]), sorted(old[3]))
+        # qwen38.service の WantedBy= の 1 行（issue 14）だけは前の値から変わっていてよい
+        wb_added, wb_removed = wanted_by_change(host)
         for name in new[3]:
             with self.subTest(unit=name):
                 if added is None:
-                    self.assertEqual(new[3][name], old[3][name])
+                    self.assertEqual(restore_base_wanted_by(new[3][name], host), old[3][name])
                 else:
-                    self.assertEqual(added_and_removed_lines(old[3][name], new[3][name]), ([added], []))
+                    expected = ([added] + wb_added, wb_removed) if name == "qwen38.service" else ([added], [])
+                    self.assertEqual(added_and_removed_lines(old[3][name], new[3][name]), expected)
         # unit のほか（終了コード・出力・preset・流すコマンド）は 1 バイトも違わない
         self.assertEqual((new[0], new[1], new[2], new[4], new[5]), (old[0], old[1], old[2], old[4], old[5]))
         return new

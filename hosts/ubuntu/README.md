@@ -65,7 +65,7 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 | `TRAIN_CUDA_DEVICES` | 空 | install-diffusion-pipe | 学習スクリプトの `CUDA_VISIBLE_DEVICES` と `--num_gpus` |
 | `APPLIO_CUDA_DEVICES` | 空 | install-applio | applio.serviceの `CUDA_VISIBLE_DEVICES` |
 | `APPLIO_CONFLICTS` | `comfyui.service qwen38.service` | install-applio | applio.serviceの `Conflicts=` |
-| `QWEN_WANTED_BY` | `comfyui.service` | install-qwen38 | qwen38.serviceを何と一緒に起動するか |
+| `QWEN_WANTED_BY` | `default.target` | install-qwen38 | qwen38.service の `[Install]` の `WantedBy=`（空白区切りで複数も書ける）。`default.target` は起動のたびに立ち上げる（chibihamuntu・dekahamuntu とも。chibihamuntu は issue 14 で `comfyui.service` から変えた）。`comfyui.service` にすると ComfyUI に連れて起動する（ComfyUI が enabled のときだけ起動時に上がる）。`--unit-only` は、enable 済みなら印（`*.wants/qwen38.service`）をこの値に合わせ直す（`systemctl --user reenable`） |
 | `QWEN_STOP_COMFY_ON_INSTALL` | `1` | install-qwen38 | 導入時にComfyUIを止めるか |
 | `QWEN_SLEEP_IDLE_SECONDS` | 空 | install-qwen38 | 空でなければ qwen38.service・qwen38-dual.service の llama-server に `--sleep-idle-seconds <値>` を付ける（その秒数だけ使われなかったモデルを sleeping にしてVRAMを空け、次の要求で戻す）。dekahamuntu は `600`（本番で GPU 1 14,903 → 299MiB、次の問いは 8 秒） |
 | `QWEN_INSTALL_27B` | `1` | install-qwen38 | Qwen3.8-27B（dense）を取得するか |

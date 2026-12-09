@@ -103,6 +103,28 @@ if cmd in ("start", "restart") or (cmd == "enable" and "--now" in flags):
         if fail(u):
             sys.exit(1)
         open(os.path.join(active, u), "w").close()
+if cmd == "reenable":
+    # 本物と同じく、印（<置き場>.wants/<unit>・<置き場>.requires/<unit>）を消し、unit の [Install] の WantedBy=・RequiredBy= の
+    # 置き場に作り直す（起動・停止はしない）。state/fail/reenable があれば何もせずに失敗する
+    if fail("reenable"):
+        sys.exit(1)
+    d = os.path.join(os.environ["HOME"], ".config/systemd/user")
+    for u in units:
+        for sub in sorted(os.listdir(d)):
+            p = os.path.join(d, sub, u)
+            if sub.endswith((".wants", ".requires")) and os.path.lexists(p):
+                os.remove(p)
+        section = None
+        for line in open(os.path.join(d, u)):
+            line = line.strip()
+            if line.startswith("["):
+                section = line
+            elif section == "[Install]" and "=" in line:
+                key, value = line.split("=", 1)
+                suffix = {"WantedBy": ".wants", "RequiredBy": ".requires"}.get(key)
+                for target in (value.split() if suffix else []):
+                    os.makedirs(os.path.join(d, target + suffix), exist_ok=True)
+                    os.symlink(os.path.join(d, u), os.path.join(d, target + suffix, u))
 if cmd == "stop" or (cmd == "disable" and "--now" in flags):
     for u in units:
         p = os.path.join(active, u)
@@ -196,6 +218,37 @@ def cors_line(host, port=8443):
 def base_script_has(text):
     """BASE_REPO の install-qwen38-ubuntu.sh に text があるか（BASE_REPO がどの変更の後かを見る）"""
     return bool(BASE_REPO) and text in (Path(BASE_REPO) / "scripts/install-qwen38-ubuntu.sh").read_text()
+
+
+def qwen_wanted_by(repo, host):
+    """repo の設定で host の QWEN_WANTED_BY（hosts/ubuntu/<host>.env にあればその値、なければ scripts/lib/ubuntu-host.sh の既定）"""
+    pattern = re.compile(r'^: "\$\{QWEN_WANTED_BY:=([^}]*)\}"$', re.M)
+    for path in (Path(repo) / f"hosts/ubuntu/{host}.env", Path(repo) / "scripts/lib/ubuntu-host.sh"):
+        if path.exists():
+            m = pattern.search(path.read_text())
+            if m:
+                return m.group(1)
+    raise AssertionError(f"QWEN_WANTED_BY が見つかりません: {repo} {host}")
+
+
+def wanted_by_change(host):
+    """BASE_REPO → REPO で qwen38.service の WantedBy= の行がどう変わるか（足された行, 消えた行）。同じなら ([], [])。
+    issue 14 で chibihamuntu・設定ファイルのないホストが comfyui.service から default.target になった（dekahamuntu は同じ）"""
+    new, old = qwen_wanted_by(REPO, host), qwen_wanted_by(BASE_REPO, host)
+    if new == old:
+        return [], []
+    return [f"WantedBy={new}"], [f"WantedBy={old}"]
+
+
+def restore_base_wanted_by(unit, host):
+    """REPO の qwen38.service の WantedBy= の 1 行だけを BASE_REPO の値に戻す（前と比べるテストで、違ってよい行をその 1 行に限る）。
+    WantedBy= の行がない unit（qwen38-dual.service）はそのまま"""
+    added, removed = wanted_by_change(host)
+    if not added or "\nWantedBy=" not in unit:
+        return unit
+    line = "\n" + added[0] + "\n"
+    assert unit.count(line) == 1, unit
+    return unit.replace(line, "\n" + removed[0] + "\n")
 
 
 def added_and_removed_lines(old, new):
@@ -612,7 +665,8 @@ class SameAsBeforeTests(unittest.TestCase):
         return Sandbox(base / "new", REPO), Sandbox(base / "old", Path(BASE_REPO))
 
     def assert_same_run(self, script, *args, host, prepare=None, env=None, added_line=None):
-        """added_line を渡すと、qwen38*.service だけは前の unit にその 1 行が足されただけであることを確かめ、ほかは全部同じかを見る"""
+        """added_line を渡すと、qwen38*.service だけは前の unit にその 1 行が足されただけであることを確かめ、ほかは全部同じかを見る。
+        qwen38.service の WantedBy= の 1 行（issue 14。wanted_by_change）は、前の値から変わっていてよい（それ以外の行は added_line のほか同じ）"""
         new, old = self.pair()
         results = []
         for sb in (new, old):
@@ -624,14 +678,20 @@ class SameAsBeforeTests(unittest.TestCase):
                 units = {p.name: sb.unit(p.name) for p in sorted(sb.units.iterdir()) if p.is_file()}
             calls = [[sb.normalize(a) for a in c] for c in sb.calls()]
             results.append((r.returncode, sb.normalize(r.stdout), sb.normalize(r.stderr), units, calls))
-        if added_line is not None:
-            new_units, old_units = results[0][3], results[1][3]
+        new_units, old_units = results[0][3], results[1][3]
+        wb_added, wb_removed = wanted_by_change(host)
+        if added_line is not None or (wb_added and "qwen38.service" in new_units):
             self.assertEqual(sorted(new_units), sorted(old_units))
             qwen_units = [n for n in new_units if n.startswith("qwen38")]
             self.assertTrue(qwen_units)
             for name in qwen_units:
                 added, removed = added_and_removed_lines(old_units[name], new_units[name])
-                self.assertEqual((added, removed), ([added_line], []), name)
+                expected_added = [added_line] if added_line is not None else []
+                expected_removed = []
+                if name == "qwen38.service":
+                    expected_added += wb_added
+                    expected_removed += wb_removed
+                self.assertEqual((added, removed), (expected_added, expected_removed), name)
                 new_units[name] = old_units[name]
         self.assertEqual(results[0], results[1])
         return results[0]
@@ -728,8 +788,9 @@ class SameAsBeforeTests(unittest.TestCase):
             self.skipTest("BASE_REPO は Qwen4 を足した後（issue 11 の前と比べるテスト。後との比べは test_qwen_cors_origins.py）")
         # unit は前のものに --cors-origins の 1 行（issue 12）が足されるだけ。preset は前のものの後ろに Qwen4 の節が付くだけ
         self.assertEqual(sorted(p.name for p in new.units.iterdir()), sorted(p.name for p in old.units.iterdir()))
+        wb_added, wb_removed = wanted_by_change("chibihamuntu")
         self.assertEqual(added_and_removed_lines(old.unit("qwen38.service"), new.unit("qwen38.service")),
-                         ([cors_line("chibihamuntu")], []))
+                         ([cors_line("chibihamuntu")] + wb_added, wb_removed))
         self.assertTrue(a.startswith(b))
         self.assertTrue(a[len(b):].startswith("\n[Qwen4-35B-A3B-UD-Q6_K_XL]\n"), a[len(b):])
         # 流すコマンドは、Qwen4 の取得 3 つと llama-server --version が足されるだけ

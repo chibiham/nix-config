@@ -19,7 +19,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_comfyui_instances import BASE_REPO, REPO, Sandbox, base_script_has  # noqa: E402
+from test_comfyui_instances import BASE_REPO, REPO, Sandbox, base_script_has, restore_base_wanted_by  # noqa: E402
 from test_qwen4_install import BASE_URL as QWEN4_BASE_URL, FILES as QWEN4_FILES, OLD_VERSION, SECTION, Qwen4Base  # noqa: E402
 
 SCRIPT = "install-qwen38-ubuntu.sh"
@@ -357,6 +357,9 @@ class SameAsBeforeTests(AbliteratedBase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 (sb.state / "calls.jsonl").unlink()
             out.append(normalized_run(sb, host, env))
+        # qwen38.service の WantedBy= の 1 行（issue 14）だけは前の値から変わっていてよい（変更の後の unit をその行だけ前の値に戻して比べる）
+        new = out[0]
+        out[0] = new[:3] + ({n: restore_base_wanted_by(u, host) for n, u in new[3].items()},) + new[4:]
         return out
 
     def test_zero_forms_are_same(self):

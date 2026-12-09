@@ -19,6 +19,7 @@ let
   # Applio・LoRA学習の排他はunit側のConflicts=で担保する。
   # Qwen RouterはモデルをロードしていなければVRAMを使わないので、ComfyUIと同時に動かし、
   # ComfyUIのノードからLLMをロード→生成→アンロードする。qwenモードではComfyUIを止めて専有する。
+  # qwen38.serviceはWantedBy=default.targetで起動のたびに立ち上がる（issue 14。モデルはロードしない）。
   ai-mode = pkgs.writeShellScriptBin "ai-mode" ''
     set -euo pipefail
 
@@ -59,7 +60,8 @@ let
       comfy)
         guard_training
         unload_qwen_models
-        # qwen38.serviceはWantedBy=comfyui.serviceで一緒に起動する
+        # qwen38.serviceは起動のたびに立ち上がる（WantedBy=default.target）が、ai-mode stop・学習・Applioで
+        # 止まっていることがあるので、ComfyUIと一緒に明示して起こす
         systemctl --user start comfyui.service qwen38.service
         ;;
       applio)

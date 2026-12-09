@@ -6,12 +6,16 @@
 # 取るのは本体の 1 つ目だけで、2 つ目（n-gram の表）と mmproj は Qwen4 と同じもの（2 つ目はハードリンク）。0 のホストでは、足す前と同じ動き。
 #
 #   install-qwen38-ubuntu.sh                       Qwen・ComfyUI の停止、モデルの取得、chat template・preset・unit の書き出し、
-#                                                  enable・起動、Tailscale Serve の公開
+#                                                  enable（QWEN_WANTED_BY。既定は default.target で、起動のたびに立ち上がる）・起動、
+#                                                  Tailscale Serve の公開
 #   install-qwen38-ubuntu.sh --unit-only [--force]
 #       unit（qwen38.service と、LLM_DUAL_CUDA_DEVICES のあるホストでは qwen38-dual.service）の書き直しだけ。導入済みのホストに使う。
-#       止める・取る・preset を書く・Tailscale Serve・enable はしない。unit が同じなら何もしない。違えば差を出し、
-#       Router にモデルが載っていない・ComfyUI のキューが空・LoRA 学習が動いていないことを確かめてから（--force で飛ばす）書き、
-#       daemon-reload と、書いた unit のうち動いているものだけの try-restart をして、Router が応答するまで待つ。
+#       止める・取る・preset を書く・Tailscale Serve はしない。新しく enable はしない（enable 済みなら印を [Install] に合わせ直す）。
+#       unit が同じなら書かない。違えば差を出し、Router にモデルが載っていない・ComfyUI のキューが空・LoRA 学習が動いていないことを
+#       確かめてから（--force で飛ばす）書き、daemon-reload と、書いた unit のうち動いているものだけの try-restart をして、
+#       Router が応答するまで待つ。[Install] だけが違う unit は起こし直さない（確かめも応答待ちもしない。書いて daemon-reload だけ）。
+#       qwen38.service が enable 済みで、印（<置き場>.wants/・.requires/qwen38.service）の置き場が QWEN_WANTED_BY と違えば、
+#       systemctl --user reenable で合わせ直す（起動も停止もしない。unit が同じときも見る）。
 #
 # ホストの設定に TAILSCALE_DNS_NAME があれば、unit に --cors-origins https://<TAILSCALE_DNS_NAME>:<8443> を付ける（issue 12。下のコメント）。
 set -euo pipefail
@@ -495,6 +499,56 @@ for m in d["data"]:
   echo "Router に載っているモデルはありません"
 }
 
+# qwen_enable_dirs: qwen38.service の enable の印（$SERVICE_DIR/<置き場>.wants/qwen38.service・<置き場>.requires/qwen38.service）の
+# 置き場の名前を、並べて空白区切りで出す（印がなければ何も出さない）。systemctl is-enabled には頼らず、ファイルで見る
+qwen_enable_dirs() {
+  local link dirs=""
+  for link in "$SERVICE_DIR"/*.wants/qwen38.service "$SERVICE_DIR"/*.requires/qwen38.service; do
+    # 当たらなかった glob はそのまま残るので、あるものだけ（印はふつう symlink）
+    if [[ -L "$link" || -e "$link" ]]; then
+      dirs+="$(basename "$(dirname "$link")")"$'\n'
+    fi
+  done
+  printf '%s' "$dirs" | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+
+# qwen_wanted_dirs: QWEN_WANTED_BY（空白区切りで複数もありうる）から決まる印の置き場（<値>.wants）を、並べて空白区切りで出す
+qwen_wanted_dirs() {
+  local target
+  for target in $QWEN_WANTED_BY; do
+    printf '%s.wants\n' "$target"
+  done | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+
+# sync_qwen_enable: qwen38.service が enable 済み（印がある）で、印の置き場が QWEN_WANTED_BY と違えば、
+# systemctl --user reenable で unit の [Install] に合わせ直す（unit を書いて daemon-reload したあとか、unit が書く中身と同じときに呼ぶ）。
+# 合わせ直したあとも印を読み直し、まだ違えば 1。
+# reenable は印を書き直すだけで、起動も停止もしない（モデルが載っていても学習中でもよい）。
+# 印がなければ（enable されていない）何もしない（--unit-only は新しく enable しない）。失敗したら 1
+sync_qwen_enable() {
+  local have want after
+  have="$(qwen_enable_dirs)"
+  if [[ -z "$have" ]]; then
+    echo "qwen38.service は enable されていないので、印は合わせ直しません（--unit-only は新しく enable しません）"
+    return 0
+  fi
+  want="$(qwen_wanted_dirs)"
+  if [[ "$have" == "$want" ]]; then
+    return 0
+  fi
+  echo "qwen38.service の enable の印の置き場（${have}）が [Install] の WantedBy=${QWEN_WANTED_BY} と違うので、合わせ直します（起動・停止はしません）"
+  if ! systemctl --user reenable qwen38.service; then
+    echo "systemctl --user reenable qwen38.service が失敗しました。unit は書いてあります。流し直すと、印の合わせ直しからやり直します" >&2
+    return 1
+  fi
+  after="$(qwen_enable_dirs)"
+  if [[ "$after" != "$want" ]]; then
+    echo "reenable のあとも印の置き場（${after:-なし}）が ${want} になっていません。ls $SERVICE_DIR/*.wants/qwen38.service で確かめてください" >&2
+    return 1
+  fi
+  ok "qwen38.service の印を合わせ直しました: ${have} → ${want}（reenable。起動・停止はしていません）"
+}
+
 if [[ "$unit_only" == 1 ]]; then
   if [[ ! -f "$SERVICE_FILE" || ! -f "$PRESET_FILE" ]]; then
     echo "${SERVICE_FILE} か ${PRESET_FILE} がありません。--unit-only は導入済みの Router にだけ使えます（先に引数なしで流してください）" >&2
@@ -504,7 +558,7 @@ if [[ "$unit_only" == 1 ]]; then
     echo "${DUAL_PRESET_FILE} がありません。--unit-only は導入済みの Router にだけ使えます（先に引数なしで流してください）" >&2
     exit 1
   fi
-  warn "--unit-only: Qwen・ComfyUI の停止、モデルの取得、chat template・preset の書き出し、enable、Tailscale Serve は飛ばします"
+  warn "--unit-only: Qwen・ComfyUI の停止、モデルの取得、chat template・preset の書き出し、新しい enable、Tailscale Serve は飛ばします（enable 済みなら印を [Install] に合わせ直します）"
   prepare_unit_vars
   unit_names=(qwen38.service)
   unit_files=("$SERVICE_FILE")
@@ -520,28 +574,45 @@ if [[ "$unit_only" == 1 ]]; then
       write_qwen_dual_unit
     fi
   }
+  # before_install: unit の [Install] の行より前だけ（[Install] は enable の印にだけ効き、動いている unit には効かない）
+  before_install() { sed '/^\[Install\]/,$d'; }
+  # changed: 書く unit の番号。restart: そのうち [Install] より前も違う（起こし直す）unit の番号。
+  # [Install] だけが違う unit は書いて daemon-reload するが、起こし直さない
   changed=""
+  restart=""
   for ((i = 0; i < ${#unit_names[@]}; i++)); do
     if [[ -f "${unit_files[$i]}" ]] && cmp -s <(write_unit_at "$i") "${unit_files[$i]}"; then
       continue
     fi
     changed+=" $i"
+    if [[ -f "${unit_files[$i]}" ]] &&
+      cmp -s <(write_unit_at "$i" | before_install) <(before_install <"${unit_files[$i]}"); then
+      continue
+    fi
+    restart+=" $i"
   done
   if [[ -z "$changed" ]]; then
     for ((i = 0; i < ${#unit_names[@]}; i++)); do
       ok "${unit_files[$i]} は書く中身と同じです。何もしません"
     done
+    # 前の回が印を合わせ直す前に止まっていても、流し直せば直る
+    sync_qwen_enable || exit 1
     exit 0
   fi
   for i in $changed; do
     if [[ -f "${unit_files[$i]}" ]]; then
       diff -u "${unit_files[$i]}" <(write_unit_at "$i") || true
+      if [[ " $restart " != *" $i "* ]]; then
+        echo "${unit_names[$i]} は [Install] だけの違いなので起こし直しません"
+      fi
     else
       warn "${unit_files[$i]} はまだありません。書きます（動いていないので起動はしません）"
     fi
   done
-  # 書き換える前に、Router を使っている・使いそうなものがないかを確かめる
-  if [[ "$force" == 1 ]]; then
+  # 書き換える前に、Router を使っている・使いそうなものがないかを確かめる（起こし直す unit がなければ何も止めないので確かめない）
+  if [[ -z "$restart" ]]; then
+    echo "起こし直す unit はないので、Router のモデル・ComfyUI のキュー・LoRA 学習は確かめません"
+  elif [[ "$force" == 1 ]]; then
     warn "Router のモデル・ComfyUI のキュー・LoRA 学習を確かめません（--force）"
   else
     router_is_idle || exit 1
@@ -569,21 +640,33 @@ if [[ "$unit_only" == 1 ]]; then
     written+=("${unit_names[$i]}")
   done
   systemctl --user daemon-reload
-  # 書いた unit のうち、動いているものだけを起こし直す（止まっているものは起こさない）
-  systemctl --user try-restart "${written[@]}"
   cors_summary="--cors-origins なし"
   if [[ -n "$cors_origin_value" ]]; then
     cors_summary="--cors-origins $cors_origin_value"
   fi
+  if [[ -z "$restart" ]]; then
+    ok "unit を書き直しました: ${written[*]}（${cors_summary}）"
+    echo "[Install] だけの違いなので、${written[*]} は起こし直していません"
+    sync_qwen_enable || exit 1
+    exit 0
+  fi
+  # 印を書いた [Install] に合わせ直す（起動も停止もしないので、起こし直す前にする。このあと起こし直しや応答待ちで止まっても印は直っている）
+  sync_qwen_enable || exit 1
+  restarted=()
+  for i in $restart; do
+    restarted+=("${unit_names[$i]}")
+  done
+  # 書いた unit のうち、[Install] より前も違って動いているものだけを起こし直す（止まっているものは起こさない）
+  systemctl --user try-restart "${restarted[@]}"
   ok "unit を書き直しました: ${written[*]}（${cors_summary}）"
   active=""
-  for name in "${written[@]}"; do
+  for name in "${restarted[@]}"; do
     if systemctl --user is-active --quiet "$name"; then
       active="$name"
     fi
   done
   if [[ -z "$active" ]]; then
-    echo "${written[*]} は動いていないので、起動し直していません（次に起動したときに新しい unit で動きます）"
+    echo "${restarted[*]} は動いていないので、起動し直していません（次に起動したときに新しい unit で動きます）"
     exit 0
   fi
   ready_url="http://127.0.0.1:$PORT/health"
@@ -796,7 +879,9 @@ fi
 systemctl --user daemon-reload
 # Router本体はモデル未ロードならVRAMを使わないので、ComfyUIと同時に動かしてよい。
 # ComfyUIのノードがComfyUI側のモデルを退避してからLLMをロードし、生成後にアンロードする。
-# 再起動後はComfyUIに連れて起動する（モデルはロードしない）。ai-mode qwenはComfyUIを止めて専有する。
+# 再起動後は [Install] の WantedBy=（QWEN_WANTED_BY。既定の default.target なら起動のたび）に従って起動する（モデルはロードしない）。
+# disable で前の印（例: 前の WantedBy=comfyui.service の comfyui.service.wants/）を消してから enable する。
+# ai-mode qwenはComfyUIを止めて専有する。
 systemctl --user disable qwen38.service >/dev/null 2>&1 || true
 systemctl --user enable qwen38.service >/dev/null
 systemctl --user start qwen38.service
