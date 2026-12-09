@@ -8,6 +8,8 @@ goal:
     done: false
   - text: "実機への入れ方(sudo の要否)が docs/ubuntu-server.md などに書いてあり、テスト(tests/)と shellcheck が通り、origin の develop に入っている。エージェントは実機に入れない"
     done: false
+updated: 2026-12-09
+assignee: agent
 ---
 # chibihamuntu: qwen38(Qwen4)を起動のたびに立ち上げる
 
