@@ -43,3 +43,25 @@ goal:
 - 2026-12-09 21:52 [agent] 実装レビュー開始。指定の git log・git diff develop..agent/14（3 commit、11 ファイル）を確認。起動 target の移行、--unit-only の再起動回避・reenable、学習との排他を中心に、コードは変更せず確認する。
 - 2026-12-09 21:53 [agent] レビュー途中: 新規 WantedBy テスト 18 件 OK。develop の unit を一時 HOME に生成し変更後の --unit-only を実行すると、chibihamuntu は WantedBy 1 行だけ変更、daemon-reload・reenable のみで default.target.wants へ移行し、2 回目はコマンド呼出しなし。dekahamuntu の通常・dual unit は develop と一致。実機には触れていない。
 - 2026-12-09 21:55 [agent] 実装レビュー完了: develop..agent/14 は差し戻す不具合 0 件、残してよい指摘 0 件、REVIEW_OK。BASE_REPO=develop で test_qwen*.py は 103 件 OK（skip 7）。旧 unit からの --unit-only を隔離環境で実行し、WantedBy の移行・再起動なし・再実行の冪等性を確認。dekahamuntu の両 unit は変更前と一致、ai-mode の排他・unload はコメント以外変更なし。学習後は戻らないことと手動復帰・sudo 不要の導入手順は文書に記載済み。実機導入・実機再起動は行っていない。コード変更・コミットなし。
+
+## エージェントの結果(2026-12-09 21:55)
+
+実装レビュー(gpt-6.1-sol)
+
+差し戻す不具合 0 件、残してよい指摘 0 件。
+
+### 差し戻す不具合
+なし。
+
+### 残してよい指摘
+なし。
+
+確認したこと:
+- `develop..agent/14` の3コミットをレビュー。排他・モデルの unload 処理に動作変更なし。
+- 隔離環境で旧 unit から `--unit-only` を実行し、`default.target.wants` への移行・Router の再起動なし・再実行時の冪等性を確認。dekahamuntu の通常・dual unit は変更前と一致。
+- `BASE_REPO=develop` で Qwen 関連テスト103件、失敗なし（7件スキップ）。
+- 学習後に戻らない現状・復帰方法・sudo 不要の導入手順は文書化済み。
+
+実機への適用・再起動検証は未実施。コード変更・コミットなし。作業ログ記録済み。
+
+REVIEW_OK
