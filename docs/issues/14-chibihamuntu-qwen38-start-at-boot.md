@@ -66,3 +66,40 @@ goal:
 実機への適用・再起動検証は未実施。コード変更・コミットなし。作業ログ記録済み。
 
 REVIEW_OK
+
+## エージェントの結果(2026-12-09 21:56)
+
+chibihamuntu の qwen38(Qwen4 を含む Router)が起動のたびに立ち上がるよう、リポジトリの側を直しました。実機にはまだ入れておらず、再起動で上がるかも確かめていません。変更は agent/14 の 3 つの commit(`c73e18a`・`8d9b20c`・`705cd44`)にあり、origin の develop へは subako が載せます。
+
+## 変えたこと
+
+- **設定**: `hosts/ubuntu/chibihamuntu.env` の `QWEN_WANTED_BY` を `default.target` にしました。設定ファイルのないホストの既定(`scripts/lib/ubuntu-host.sh`)も同じ値にしています。dekahamuntu の設定と unit は変わりません(新旧で unit を作って比べ、同じでした)。
+- **`install-qwen38-ubuntu.sh --unit-only`**: `[Install]` だけが違うときは Router を起こし直さず、モデル・キュー・学習の確かめもしません。enable 済みなら、印の置き場を `systemctl --user reenable` で `WantedBy` に合わせ直します。
+- **コメントと文書**: `ai-mode` はコメントだけ直し、動きは変えていません。`docs/ubuntu-server.md` に「起動のたびに Router を立ち上げる(issue 14)」の節を足しました。
+
+## 実機への入れ方(執事が流す。sudo は要らない。chibihamuntu だけ)
+
+```bash
+cd ~/.config/nix-config && git pull
+scripts/install-qwen38-ubuntu.sh --unit-only
+```
+
+- 実機の unit の中身を手元のにせの環境に置いて流すと、差は `WantedBy` の 1 行だけでした。流れたのは `daemon-reload` と `reenable qwen38.service` だけで、印は `comfyui.service.wants/` から `default.target.wants/` に移りました。
+- Router は起こし直さないので、モデルが載っていても学習中でも流せます。
+- `home-manager switch` は要りません。
+- 最後の確かめは、次の再起動のあと `systemctl --user is-active qwen38.service` が active になることです。
+
+## 排他と、学習のあと
+
+- **排他は変えていません**: `Conflicts=`、`guard_training`、`unload_qwen_models` に触れる差分はコメントだけです。
+- **学習で止まった qwen38 は、学習のあとも戻りません**: `lora-train` は止めるだけです。戻す役の `restore_comfy()`(`ai-mode comfy`)は、chibihamuntu に学習専用モードの印 `~/.local/state/lora-auto/no-comfy` があるので何もしません。journal では 12-05 16:14 UTC に学習で止まり、次に起きたのは 12-07 00:00 UTC の手の作業でした。
+- 今回の変更でも、止まった qwen38 が戻るのは次の起動か手で起こしたときです。起動の 7 分後に lora-charactor の timer が学習を始めれば、そこでまた止まります。
+
+## 確かめ
+
+- **テスト**: bash 5.3.20 で 330 件 OK(skip 60)、変更前の木(origin/develop)と比べる形でも 330 件 OK(skip 51)。新しい `tests/test_qwen_wanted_by.py` は 18 件です。
+- **macOS の bash 3.2**: `test_case_fan_control` の 93 件が落ちます(`mapfile` を使うため)。変更前から同じ数だというのはサブエージェントの報告で、自分では流していません。
+- **shellcheck**: 変えたスクリプトで rc=0。scripts 全部に流すと `bootstrap.sh`・`bootstrap-ubuntu.sh` の SC2088 が 2 つ出ますが、変更前の木でも同じです。
+- **nix eval**: 4 構成とも rc=0。
+
+…
