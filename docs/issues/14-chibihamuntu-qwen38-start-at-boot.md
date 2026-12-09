@@ -1,6 +1,13 @@
 ---
 status: todo
 created: 2026-12-09
+goal:
+  - text: "chibihamuntu で qwen38.service が起動のたびに立ち上がる(default.target から。ホストごとの設定で、dekahamuntu の今の形は変えない)"
+    done: false
+  - text: "LoRA 学習・ai-mode と qwen38・comfyui の排他(Conflicts=)と、学習の前にモデルを下ろす動きは弱めない。学習で止まった qwen38 が学習のあとに戻るかを調べて issue に書く"
+    done: false
+  - text: "実機への入れ方(sudo の要否)が docs/ubuntu-server.md などに書いてあり、テスト(tests/)と shellcheck が通り、origin の develop に入っている。エージェントは実機に入れない"
+    done: false
 ---
 # chibihamuntu: qwen38(Qwen4)を起動のたびに立ち上げる
 
