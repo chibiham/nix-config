@@ -1,5 +1,5 @@
 ---
-status: doing
+status: done
 created: 2026-12-09
 updated: 2026-12-09
 assignee: agent
