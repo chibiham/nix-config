@@ -959,11 +959,20 @@ chibihamuntu の `qwen38.service`（Qwen4-35B-A3B を含む Router）は、前�
 2026-12-09 の再起動で qwen38 が上がらなかった。melomemo の setlist_stock は `https://chibihamuntu.tailded45d.ts.net:8443` の
 `Qwen4-35B-A3B-UD-Q6_K_XL` を 30 分おきに呼ぶので、Router が止まっていると失敗する。
 
-- 2026-12-05 までの起動では、qwen38 は default.target の前に起きていた（journal）。印が `default.target.wants/qwen38.service` にも残っていたため
-- 2026-12-07 に `install-qwen38-ubuntu.sh`（引数なし）を流したとき、末尾の `systemctl --user disable qwen38.service` → `enable` がその印を消し、
-  `comfyui.service.wants/qwen38.service` だけになった（Linger=yes）
-- それで `QWEN_WANTED_BY` を `default.target` にした（`hosts/ubuntu/chibihamuntu.env` と、設定ファイルのないホストの既定 `scripts/lib/ubuntu-host.sh`）。
-  dekahamuntu は前から `default.target`（印は `default.target.wants/`）で、何も変わらない
+見たこと（2026-12-09、chibihamuntu を ssh で読んだ）:
+
+- journal: 2026-12-05 16:07:33 UTC の起動で、`Started qwen38.service` が `Reached target default.target` の直前に出ている（同じ起動で comfyui.service は起きていない）。
+  12-03・12-05 のほかの起動でも起きていた
+- `~/.config/systemd/user/default.target.wants/` の更新時刻は 2026-12-07 00:14 UTC（中に残っているのは 11-23 の art-studio.service の印だけ）。
+  `comfyui.service.wants/qwen38.service` は 2026-12-07 08:42 UTC
+- journal: qwen38 は 2026-12-07 00:05:24 に止まり 00:14:21 に起き、08:36:42 に止まり 08:42:07 に起きている（`install-qwen38-ubuntu.sh` を引数なしで流した時刻と合う）
+- 2026-12-09 の時点で、印は `comfyui.service.wants/qwen38.service` だけ。comfyui.service は disabled、Linger=yes
+
+推測: 12-05 までは印が `default.target.wants/` にもあり、12-07 00:14 の導入の末尾の `systemctl --user disable qwen38.service` → `enable` が
+それを消して `comfyui.service.wants/` だけにしたとみられる（印そのものは見ていない）。
+
+それで `QWEN_WANTED_BY` を `default.target` にした（`hosts/ubuntu/chibihamuntu.env` と、設定ファイルのないホストの既定 `scripts/lib/ubuntu-host.sh`）。
+dekahamuntu は前から `default.target`（印は `default.target.wants/`）で、何も変わらない
 
 #### 実機への入れ方（sudo は要らない。chibihamuntu だけ。dekahamuntu は何も要らない）
 
