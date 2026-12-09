@@ -922,7 +922,8 @@ LoRA学習も private repo（`~/ai`）の`lora-train`が同じ`Conflicts=`を持
 学習中は`ai-mode`での切替を拒否する。
 
 Qwen Router（`qwen38.service`）の親プロセスはモデル未ロードならVRAMを使わないため、
-`WantedBy=comfyui.service`でComfyUIと同時に動かす。ComfyUIのノードからLLMを使うときは、
+ComfyUIと同時に動かす。`WantedBy=default.target`（ホストの設定の `QWEN_WANTED_BY`）で起動のたびに立ち上がる
+（chibihamuntu は issue 14 で `comfyui.service` から変えた。下の「[起動のたびに Router を立ち上げる](#起動のたびに-router-を立ち上げるissue-14)」）。ComfyUIのノードからLLMを使うときは、
 ノードがComfyUI側のモデルを退避 → `/models/load` → 生成 → `/models/unload` の順に
 VRAMを受け渡す（ノード自体は private repo 側）。チャット等でQwenを専有するときは`ai-mode qwen`。
 
@@ -936,7 +937,7 @@ ai-mode stop    # すべて停止（LoRA学習は止めない）
 ai-mode status  # 各サービスと学習の状態
 ```
 
-再起動後はComfyUIとQwen Router（モデル未ロード）が起動する。APIは
+再起動後はQwen Router（モデル未ロード）が起動する（ComfyUIは、comfyui.service が enabled のホストだけ。chibihamuntu では disabled）。APIは
 `http://127.0.0.1:8080/v1`で待ち受ける。Tailscale接続済みの場合、内蔵Web UIは
 HTTPS 8443番でもtailnet内限定で公開する。公開ポートは
 `QWEN_TAILSCALE_HTTPS_PORT`で変更できる。
@@ -950,6 +951,64 @@ nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config
 bashの設定（[ADR 0003](adr/0003-ubuntuのbashにもpathを通す.md)）を含む世代へ初めて上げるときは、Ubuntu標準の`~/.bashrc`・`~/.profile`とぶつかるので`-b backup`を付ける（元のファイルは`~/.bashrc.backup`・`~/.profile.backup`に残る）。上げたらログインし直し、`which pnpm node`と`ssh <ホスト> 'command -v pnpm node'`で両方が出ることを確かめる。
 
 `bootstrap-ubuntu.sh`はsshdを有効化するが、UFWは自動で有効化しない。先にLANまたはTailscale経由のSSH接続を別端末から確認する。ファイアウォールを使う場合は、現在の接続経路を許可してから有効化する。
+
+### 起動のたびに Router を立ち上げる（issue 14）
+
+chibihamuntu の `qwen38.service`（Qwen4-35B-A3B を含む Router）は、前は `WantedBy=comfyui.service` で、ComfyUI に連れて起動していた。
+いまは chibihamuntu の `comfyui.service` が disabled（ComfyUI・art-studio の画面は dekahamuntu へ移した）なので、起動時に何も qwen38 を引っぱらず、
+2026-12-09 の再起動で qwen38 が上がらなかった。melomemo の setlist_stock は `https://chibihamuntu.tailded45d.ts.net:8443` の
+`Qwen4-35B-A3B-UD-Q6_K_XL` を 30 分おきに呼ぶので、Router が止まっていると失敗する。
+
+- 2026-12-05 までの起動では、qwen38 は default.target の前に起きていた（journal）。印が `default.target.wants/qwen38.service` にも残っていたため
+- 2026-12-07 に `install-qwen38-ubuntu.sh`（引数なし）を流したとき、末尾の `systemctl --user disable qwen38.service` → `enable` がその印を消し、
+  `comfyui.service.wants/qwen38.service` だけになった（Linger=yes）
+- それで `QWEN_WANTED_BY` を `default.target` にした（`hosts/ubuntu/chibihamuntu.env` と、設定ファイルのないホストの既定 `scripts/lib/ubuntu-host.sh`）。
+  dekahamuntu は前から `default.target`（印は `default.target.wants/`）で、何も変わらない
+
+#### 実機への入れ方（sudo は要らない。chibihamuntu だけ。dekahamuntu は何も要らない）
+
+```bash
+cd ~/.config/nix-config && git pull
+scripts/install-qwen38-ubuntu.sh --unit-only
+```
+
+出るもの: `WantedBy=` の 1 行の差（`-WantedBy=comfyui.service` / `+WantedBy=default.target`）、
+「qwen38.service は [Install] だけの違いなので起こし直しません」（Router は起こし直さないので、モデルが載っていても・学習中でもよい。確かめもしない）、
+`systemctl --user reenable qwen38.service` で印が `comfyui.service.wants` から `default.target.wants` へ移った、の 3 つ。
+`--unit-only` は新しく enable はしない（enable されていなければ印は作らない）。enable 済みなら、印の置き場を `[Install]` に合わせ直す。
+途中で止まっても、流し直せば合わせ直しからやり直す。確かめ方:
+
+```bash
+systemctl --user cat qwen38.service | grep WantedBy          # WantedBy=default.target
+ls ~/.config/systemd/user/*.wants/qwen38.service             # default.target.wants/ だけ
+systemctl --user list-dependencies default.target | grep qwen38
+systemctl --user is-active qwen38.service                    # active のまま（起こし直していない）
+```
+
+最後の確かめは、次の再起動のあと `systemctl --user is-active qwen38.service` が active になること（実機ではまだ入れていない・再起動でも確かめていない、2026-12-09）。
+Linger=yes なのでログインしなくても起きる。`home-manager switch` は要らない（`ai-mode` はコメントだけの違い。次の switch で入る）。
+
+#### 変わること・変わらないこと
+
+- ComfyUI だけを `systemctl --user start comfyui.service` で起こしても、qwen38 は連れて起きなくなる（`ai-mode comfy` は今までどおり両方を起こす）
+- `ai-mode stop`・学習・Applio で止まった qwen38 は、次の起動か `ai-mode qwen` / `ai-mode comfy` / `systemctl --user start qwen38.service` まで止まったまま（前と同じ）
+- 排他は変えていない: LoRA 学習（`lora-train` の一時 unit の `Conflicts=comfyui.service qwen38.service applio.service`）・Applio（`Conflicts=`）・
+  `ai-mode` の `guard_training` と `unload_qwen_models` はそのまま。`Restart=on-failure` は `Conflicts=` や `stop` で止まったときには起こし直さない。
+  起動の 7 分後に lora-charactor.timer（`OnBootSec=7min`）が学習を始めれば、そこで qwen38 は止まる
+
+#### 学習のあと qwen38 は戻るか（調べた結果。2026-12-09、chibihamuntu の `~/ai` 09470869）
+
+戻らない。この issue（起動時）では直していない。
+
+- `lora-train` は止めるだけで戻さない。戻すのは `lora-auto`・`lora-charactor` が学習を全部終えたときに呼ぶ `restore_comfy()`（= `ai-mode comfy`。comfyui と qwen38 を起こす）
+- ただし chibihamuntu には学習専用モードの印 `~/.local/state/lora-auto/no-comfy`（2026-10-11。`lora-auto comfy off`）があり、`restore_comfy()` は何もしない。
+  なので chibihamuntu では、学習で止まった qwen38 は学習のあとも戻らない（journal: 2026-12-05 16:14:19 UTC に学習が始まって止まり、次に起きたのは 2026-12-07 00:00:37 UTC の手の作業）
+- 戻す道の案:
+  1. chibiham-ai の `lora-auto` の `restore_comfy()` を、学習専用モードでも qwen38 だけは起こすようにする（`systemctl --user start qwen38.service`。
+     学習が全部終わったときだけ呼ばれるので、続けて学習するあいだは起きない）
+  2. 手で `ai-mode qwen`（学習中は `guard_training` が断る）
+
+  直すかは本人が決める。
 
 ### Tailscale Serve 越しの 403 と `--cors-origins`（llama.cpp 1.1.1 以降。issue 12）
 
