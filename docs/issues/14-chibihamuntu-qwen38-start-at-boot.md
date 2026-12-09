@@ -1,5 +1,5 @@
 ---
-status: todo
+status: doing
 created: 2026-12-09
 goal:
   - text: "chibihamuntu で qwen38.service が起動のたびに立ち上がる(default.target から。ホストごとの設定で、dekahamuntu の今の形は変えない)"
