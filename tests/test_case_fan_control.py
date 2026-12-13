@@ -621,6 +621,18 @@ class IdentifyHwmonTests(unittest.TestCase):
         line = self.identify_line()
         self.assertIn("it8689（hwmon3。CASE_FAN_HWMON が空なので", line)
 
+    def test_it87_name_with_gigabyte_siv_suffix_is_a_superio(self):
+        # frankcrawford/it87 は GIGABYTE のボードで name に「_<SIV ID>」を付ける（chibihamuntu は it8689_90040607）
+        shutil.rmtree(self.fx.nct)
+        make_gigabyte_it8689(self.fx.hwmon, 5)
+        line = self.identify_line()
+        self.assertIn("it8689_90040607（hwmon5。CASE_FAN_HWMON が空なので", line)
+        # 接尾辞の形が違うもの（16 進 8 桁でない）は Super I/O として数えない
+        shutil.rmtree(self.fx.hwmon / "hwmon5")
+        make_hwmon(self.fx.hwmon, 6, "it8689_xyz", {"pwm1": 1, "pwm1_enable": 2, "fan1_input": 1})
+        line = self.identify_line()
+        self.assertIn("決まらない", line)
+
     def test_written_hwmon_is_used_as_is(self):
         # 書いてあれば Super I/O から選ばない（もう 1 つあっても決まる）
         make_hwmon(self.fx.hwmon, 2, "nct6798", {"pwm1": 1, "pwm1_enable": 5, "fan1_input": 1})
@@ -744,6 +756,15 @@ class IdentifyTests(unittest.TestCase):
         p.send_signal(signal.SIGTERM)
         p.communicate(timeout=10)
         self.assertEqual(self.state(2), ("5", "90"))
+
+    def test_full_speed_on_gigabyte_it8689_restores_auto(self):
+        # it87 の BIOS の自動は enable=2。全開にして、enable=2 と元の pwm に戻す
+        it = make_gigabyte_it8689(self.fx.hwmon, 5)
+        r = self.run_identify("3", CASE_FAN_HWMON="it8689_90040607")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("全開にします（元: enable=2 pwm=63）", r.stdout)
+        self.assertIn("1s: fan1=0 fan2=1056 fan3=581 fan4=0", r.stdout)
+        self.assertEqual(((it / "pwm3_enable").read_text().strip(), (it / "pwm3").read_text().strip()), ("2", "63"))
 
     def test_full_speed_does_not_check_for_pump(self):
         r = self.run_identify("3")
@@ -1750,6 +1771,100 @@ class DroppedChannelTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.lines(), ["nct6799 3 2", "nct6799 2 5"])
         self.assertNotIn("組から外した", r.stdout + r.stderr)
+
+
+def make_gigabyte_it8689(root, index):
+    """chibihamuntu の新しいボード（GIGABYTE B760M AORUS ELITE DDR4 GEN5、2026-12-13 に sudo なしで読んだ値）の hwmon:
+    name は it8689_90040607、pwm 1〜5（BIOS の自動 enable=2）、fan の入力は 1〜4。pwmN_mode と BIOS の曲線の PWM（auto_pointM_pwm）はない"""
+    files = {"pwm1": 66, "pwm2": 63, "pwm3": 63, "pwm4": 63, "pwm5": 0,
+             "fan1_input": 0, "fan2_input": 1056, "fan3_input": 581, "fan4_input": 0}
+    for ch in range(1, 6):
+        files[f"pwm{ch}_enable"] = 2
+        files[f"pwm{ch}_auto_point1_temp"] = 0
+        files[f"pwm{ch}_auto_slope"] = 5
+    for ch in range(1, 7):
+        files[f"temp{ch}_input"] = 30000
+    return make_hwmon(root, index, "it8689_90040607", files)
+
+
+class GigabyteIt8689Tests(unittest.TestCase):
+    """name に接尾辞の付く it87（it8689_90040607）で、--print-config・記録・戻すスクリプトが name の完全一致で動く"""
+
+    def setUp(self):
+        self.fx = Fixture()
+        self.addCleanup(self.fx.close)
+        shutil.rmtree(self.fx.nct)
+        self.it = make_gigabyte_it8689(self.fx.hwmon, 5)
+        make_hwmon(self.fx.hwmon, 4, "coretemp", {"temp1_input": 40000, "temp1_label": "Package id 0"})
+        self.etc = self.fx.base / "etc-fan2go"
+        self.etc.mkdir()
+        self.conf = self.etc / "case-fan-restore.conf"
+
+    def env(self, **env):
+        return {
+            **os.environ,
+            "UBUNTU_HOST": "no-such-host-for-tests",
+            "CASE_FAN_HWMON_ROOT": str(self.fx.hwmon),
+            "CASE_FAN_MODULE": "it87",
+            "CASE_FAN_MODULE_OPTIONS": "ignore_resource_conflict=1",
+            "CASE_FAN_HWMON": "it8689_90040607",
+            "CASE_FAN_CHANNELS": "3",
+            "CASE_FAN_CPU_CURVE": "60:30 75:45 85:65 95:100",
+            "CASE_FAN_CPU_HWMON": "coretemp",
+            "CASE_FAN_CPU_TEMP_CHANNEL": "1",
+            "NVIDIA_EXPECTED_GPUS": "0",
+            **RAD_OFF,
+            **env,
+        }
+
+    def run_install(self, *args, **env):
+        return subprocess.run([BASH, str(INSTALL), *args], env=self.env(**env), capture_output=True, text=True)
+
+    def test_print_config_uses_the_full_name_as_platform(self):
+        r = self.run_install("--print-config")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # fan2go 0.15.0 は platform を部分一致の正規表現で libsensors の名前（it8689_90040607-isa-0a40）に当てる
+        self.assertIn("  - id: case_pwm3\n    hwmon:\n      platform: it8689_90040607\n      rpmChannel: 3\n      pwmChannel: 3\n",
+                      r.stdout)
+        self.assertIn("      platform: coretemp\n      channel: 1\n", r.stdout)
+
+    def test_prefix_without_suffix_is_refused(self):
+        # 前方一致では探さない（記録・戻すスクリプトと同じく、name の完全一致）
+        r = self.run_install("--print-config", CASE_FAN_HWMON="it8689")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("hwmon it8689 が見つかりません", r.stderr)
+
+    def test_channel_without_fan_input_is_refused(self):
+        # pwm5 には fan5_input がない
+        r = self.run_install("--print-config", CASE_FAN_CHANNELS="5")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("it8689_90040607 に fan5_input がありません", r.stderr)
+
+    def test_record_and_restore_with_the_full_name(self):
+        r = self.run_install("--test-write-restore-conf", CASE_FAN_CHANNELS="2 3",
+                             CASE_FAN_TEST_CONFIG_DIR=str(self.etc))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l for l in self.conf.read_text().splitlines() if not l.startswith("#")],
+                         ["it8689_90040607 2 2", "it8689_90040607 3 2"])
+        # fan2go が操っている（enable=1）ところから、BIOS の自動（2）へ戻す
+        (self.it / "pwm2_enable").write_text("1\n")
+        (self.it / "pwm3_enable").write_text("1\n")
+        r = subprocess.run([BASH, str(RESTORE)], env={
+            **os.environ, "CASE_FAN_RESTORE_CONF": str(self.conf), "CASE_FAN_HWMON_ROOT": str(self.fx.hwmon),
+        }, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.it / "pwm2_enable").read_text().strip(), "2")
+        self.assertEqual((self.it / "pwm3_enable").read_text().strip(), "2")
+        self.assertIn("it8689_90040607 pwm3 を pwm3_enable=2（BIOS の制御）へ戻しました", r.stdout)
+
+    def test_old_board_record_is_dropped_without_stopping(self):
+        # 前のボードの記録（nct6798）が残っていても、記録を書き直して進む（hwmon がないので確かめられない旨だけ出す）
+        self.conf.write_text("# old\nnct6798 5 5\n")
+        r = self.run_install("--test-write-restore-conf", CASE_FAN_TEST_CONFIG_DIR=str(self.etc))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l for l in self.conf.read_text().splitlines() if not l.startswith("#")],
+                         ["it8689_90040607 3 2"])
+        self.assertIn("hwmon nct6798 が1つに決まらない", r.stderr)
 
 
 class RestoreTests(unittest.TestCase):

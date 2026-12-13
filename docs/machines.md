@@ -45,7 +45,7 @@
 
 - 2026-12-13 に、ASUS TUF GAMING B760M-PLUS D4 から GIGABYTE B760M AORUS ELITE DDR4 GEN5 に替えた（DMI: board_vendor「Gigabyte Technology Co., Ltd.」、board_name「B760M AORUS ELITE DDR4 GEN5」、BIOS F6（2026-09-29））。CPU・GPU は同じ
 - 交換のあと（カーネル 7.0.0-44-generic）: hwmon は acpitz・r8169_0_400:00（有線 LAN。Realtek）・nvme・gigabyte_wmi（温度だけ）・coretemp。Super I/O の hwmon はまだない。Secure Boot は入。USB に「ITE Tech. Inc. GIGABYTE Device」（048d:5711。LED の制御器の見込み）
-- Super I/O は ITE の IT8689E の見込み（未確認）。ケースファンの制御を直す手順は [ubuntu-server.md の「マザーボードの交換（2026-12-13）」](ubuntu-server.md#マザーボードの交換2026-12-13)
+- Super I/O は ITE の IT8689E（revision 2、0xa40、MMIO 0xfc000000。チップは 1 つ）。カーネル 7.0 の it87 は知らないので、DKMS の frankcrawford/it87 で読む。hwmon の name は `it8689_90040607`。pwm 1〜5、fan の入力 1〜4（2026-12-13）。ケースファンの制御を直す手順は [ubuntu-server.md の「マザーボードの交換（2026-12-13）」](ubuntu-server.md#マザーボードの交換2026-12-13)
 - このページのほかの節（「実機で読んだ値（2026-11-13）」「ファン（2026-11-15）」など）のボード・ファン・チャネルの値は、前のボードのもの
 - 前のボードの仕様（ASUS TUF GAMING B760M-PLUS D4）: Micro ATX（24.4 × 24.4cm）、Intel B760、LGA1700、DDR4 DIMM ×4（最大 128GB、2133〜5333 MT/s。3333 以上は OC）、PCIe 5.0 x16 ×1（CPU）、PCIe 4.0 x16 形状 ×1（x4 動作、チップセット）、PCIe 4.0 x1 ×1、M.2 ×2（どちらも PCIe 4.0 x4。M.2_1 は CPU、M.2_2 はチップセット）、SATA ×4、有線 Realtek 2.5GbE、ファンのヘッダー（4pin）は CPU ×1・CPU OPT ×1・AIO ポンプ ×1・ケース ×3。Wi-Fi の規格は仕様のページで確かめられなかった
 

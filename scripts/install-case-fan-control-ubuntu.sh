@@ -187,8 +187,10 @@ find_hwmon() {
   printf '%s\n' "${found[0]}"
 }
 
-# Super I/O のファン制御のチップ（nct6775 の系統と、nct6683 の系統と、it87 の系統（it87・it8689・it87952 など））の name か
-is_superio_name() { [[ "$1" =~ ^(nct6[0-9]{3}|nct5[0-9]{3}|it87|it8[0-9]{3}|it87[0-9]{3})$ ]]; }
+# Super I/O のファン制御のチップ（nct6775 の系統と、nct6683 の系統と、it87 の系統（it87・it8689・it87952 など））の name か。
+# DKMS の frankcrawford/it87 は、GIGABYTE のボードでは name の後ろに「_<SIV ID の 8 桁の 16 進>」を付ける
+# （例 it8689_90040607。chibihamuntu、2026-12-13。SIV はボードの作り（ファン・温度・電圧の数など）を表す値で、ボードごとに決まる）
+is_superio_name() { [[ "$1" =~ ^(nct6[0-9]{3}|nct5[0-9]{3}|(it87|it8[0-9]{3}|it87[0-9]{3})(_[0-9a-f]{8})?)$ ]]; }
 
 # CASE_FAN_MODULE_OPTIONS の形（「名前=値」を空白区切り。値は英数字・_・,・-）。空はよい
 check_module_options() {
@@ -740,7 +742,11 @@ api:
 EOF
 }
 
-# fans の 1 つ。$1 id、$2 pwm、$3 rpm、$4 曲線、$5 最低の PWM、$6 コメント
+# fans の 1 つ。$1 id、$2 pwm、$3 rpm、$4 曲線、$5 最低の PWM、$6 コメント。
+# platform は hwmon の name そのもの（CASE_FAN_HWMON）を書く。fan2go 0.15.0 は platform を正規表現として、大文字小文字を区別せず、
+# 前後を固定せずに（部分一致）、libsensors のチップの名前「<name>-isa-<番地>」に当てる（internal/hwmon/hwmon.go の
+# UpdateFanConfigFromHwMonControllers）。例: nct6798 → nct6798-isa-0290、it8689_90040607 → it8689_90040607-isa-0a40（fan2go detect で確かめた）。
+# name は英小文字・数字・_ だけ（check_settings）なので、正規表現の特別な文字は入らない
 render_fan() {
   cat <<EOF
   - id: $1
