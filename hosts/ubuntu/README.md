@@ -34,6 +34,7 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 | `CPU_POWER_READ` | `1` | configure-ubuntu-hardware | 0ならpowercap（RAPL）の読み取り権限を入れない |
 | `CASE_FAN_CONTROL` | `0` | configure-ubuntu-hardware, install-case-fan-control | 1ならケースファンをGPU（とCPU）の温度で回す（fan2go）。0なら入れない（入れたものは `--uninstall` で外す） |
 | `CASE_FAN_MODULE` | `nct6775` | install-case-fan-control | Super I/O のドライバ。`/etc/modules-load.d/case-fan-control.conf` に書いて起動のたびに読み込む |
+| `CASE_FAN_MODULE_OPTIONS` | 空 | install-case-fan-control | そのドライバのオプション（`名前=値` を空白区切り）。`/etc/modprobe.d/case-fan-control.conf` に `options <ドライバ> <オプション>` と書き、`--probe --load-module` もこれを付けて読み込む。空なら書かない（前のものは消す）。例: it87 の `ignore_resource_conflict=1`（ACPI とのぶつかりを、このドライバだけ許す。`CASE_FAN_ACPI_LAX` より狭い） |
 | `CASE_FAN_HWMON` | 空 | install-case-fan-control | 操る hwmon の name（例: `nct6799`）。同じ name が2つあれば止まる |
 | `CASE_FAN_CHANNELS` | 空 | install-case-fan-control | 操る pwm のチャネル（空白区切り。fan の番号が違えば `pwm:rpm`、例 `2 3` / `2:4`）。CPU_FAN は入れない |
 | `CASE_FAN_MIN_DUTY` | `30` | install-case-fan-control | 最低のデューティ（%、10〜100）。止めない（3pin のファンは高めにする） |

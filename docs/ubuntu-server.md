@@ -458,6 +458,8 @@ AMD（Zen）でも `intel_rapl_msr` が同じ `intel-rapl:0` に積算エネル�
 
 ### ケースファン（GPU の温度で回す）
 
+**2026-12-13 にマザーボードを替えてから動いていない（fan2go は落ちて起動し直しを繰り返し、ファンは BIOS の制御）。env は `CASE_FAN_CONTROL=0` にした。新しいボードに入れる手順は下の「マザーボードの交換（2026-12-13）」。** 以下の 2026-11 の記録は前のボード（ASUS、nct6798）のもの。
+
 **本人が実機に入れた（2026-11-15 19:09 JST = 10:09 UTC。チャネル 5、GPU の曲線は dekahamuntu と同じ値）。そのあと本人が GPU の曲線を前へ寄せ、ラジエーターのファン（pwm2）も操ると決め、22:59 JST（13:59 UTC）に入れ直した（写し `~/nix-config-issue6`、commit b15ddf3 と同じ中身から）。2026-11-16 に本人の決めで 19:09 JST の形に戻した（env。下の「戻した（2026-11-16）」）。** env の上では、fan2go が操るのは pwm5（ケースファン）だけで、GPU の曲線は dekahamuntu と同じ値、pwm2（ラジエーターのファン）は BIOS の制御。実機に入れ直すのは本人（入れ直すまでは、実機は前へ寄せた曲線とラジエーターの組のまま）。前へ寄せた曲線とラジエーターの組の値と結果は、試した記録として下の表・「ラジエーターのファン（pwm2）も操る」・「入れ直しの結果」に残す。
 
 ケースファンを GPU の温度に合わせて回す（issue 6）。仕組み（fan2go、ケースファン = max(GPU の曲線, CPU の曲線)、GPU の温度が読めないときは全開側に倒す、止めたとき・落ちたときは BIOS の制御へ戻す、初回の解析）は dekahamuntu と同じスクリプトで、説明は [dekahamuntu-setup.md の「ケースファン（GPU の温度で回す）」](dekahamuntu-setup.md#ケースファンgpu-の温度で回す)。ここには chibihamuntu に固有のことだけを書く。値は `hosts/ubuntu/chibihamuntu.env` の `CASE_FAN_*`（意味は `hosts/ubuntu/README.md`）。
@@ -466,7 +468,7 @@ AMD（Zen）でも `intel_rapl_msr` が同じ `intel-rapl:0` に積算エネル�
 
 | 項目 | chibihamuntu |
 |---|---|
-| ボード・チップ | ASUS TUF GAMING B760M-PLUS D4（BIOS 1220）、Nuvoton NCT6798D。ドライバは `nct6775`、hwmon の name は `nct6798`（2026-11-15 に実機で確かめた）。ASUS WMI のボード一覧にあり、`acpi_enforce_resources=lax` は要らなかった（`CASE_FAN_ACPI_LAX=0`） |
+| ボード・チップ | **2026-12-13 に GIGABYTE B760M AORUS ELITE DDR4 GEN5 に替えた（下の「マザーボードの交換（2026-12-13）」）。この表は前のボードのもの。** 前: ASUS TUF GAMING B760M-PLUS D4（BIOS 1220）、Nuvoton NCT6798D。ドライバは `nct6775`、hwmon の name は `nct6798`（2026-11-15 に実機で確かめた）。ASUS WMI のボード一覧にあり、`acpi_enforce_resources=lax` は要らなかった（`CASE_FAN_ACPI_LAX=0`） |
 | 操るチャネル | 5（env。2026-11-16 に戻した形）。2026-11-15 22:59 JST から一晩は 5 と 2（どちらも enable=1）。<br>5 = ケースファンの組（`CASE_FAN_CHANNELS=5`。回転数も fan5）。ケースの付属ファン 120mm ×6 が付属のハブ 1 つで 5 にまとまっている、という見立て（本人・執事）。6 つ全部が 5 につながっているかは未確認。操れる幅は約 475〜1,070 RPM（pwm=0 で約 475、全開で最大 1,071。2026-11-15 の `--identify`）。<br>2 = ラジエーターの組（試したが戻した。2026-11-15 22:59 JST 〜 2026-11-16。そのときは `CASE_FAN_RAD_CHANNELS=2`。いまの env は空。回転数も fan2）。簡易水冷（Cooler Master MasterLiquid 360L Core）のラジエーター（天面）のファン 120mm ×3（本人が確かめた）。仕様は 650〜1,750 RPM。pwm=0 でも約 680 RPM で回り続ける（初回の解析で、pwm 0〜64 のあいだ 681〜773 RPM。全開で 1,541〜1,711 RPM）。前に書いた「pwm=0 で止まる」（本人が `--identify 2 --stop` で「止まってるみたい」と見た）は、回転数の上では当たらなかった |
 | 操らないチャネル | pwm2（ラジエーターのファン）は、2026-11-16 から操らない（BIOS の制御。SmartFan IV、`pwm2_enable=5`。下の「戻した（2026-11-16）」）。<br>pwm6（ポンプと見られる。BIOS の曲線が全点 255、約 2,600 RPM。未確認）は操らない（BIOS の制御のまま全開。入れ直しのあとも 255・約 2,580〜2,610 RPM で変わらず）。pwm1・pwm4（何もつながっていない見込み。enable=5）、pwm7（確かめていない。enable=0）も入れない。<br>はじめは CPU のクーラーのチャネル（pwm2・pwm6）を両方とも入れないことにしていた（issue 6 の「CPU_OPT は入れない」を執事が「CPU のクーラーを操らない」と読み替えた。本人・執事）。issue の本文の「CPU のクーラーは操らない」「操るのはケースファンのチャネルだけ」は、本人の決め（2026-11-15 19:25 JST ごろ）で上書きした: ラジエーターのファン（pwm2）は操る。ポンプ（pwm6）は操らない。2026-11-16 に、本人の決めで pwm2 も操らない形へ戻した。<br>pwm5 は BIOS の曲線が pwm2 と同じなので、ボードの上では CPU_OPT のヘッダーかもしれない（pwm5 がボードのどのヘッダーかは未確認）が、つながっているのはケースファンなので操る |
 | 最低のデューティ | ケースファン 30%（`CASE_FAN_MIN_DUTY`）、ラジエーターのファン 20%（`CASE_FAN_RAD_MIN_DUTY`。BIOS の最低 51 と同じ。組を使っていたときの値。env に残してある）。どの pwm も mode=1（PWM、4pin の制御）。fan5 は pwm=0 でも約 475 RPM で回り続けるので、30% は「止めない」ための下限というより曲線の下の値。30%（pwm5 77）のときは fan5 約 520〜531 RPM（学習の合間、2026-11-15 23:20 JST ごろ） |
@@ -478,6 +480,103 @@ AMD（Zen）でも `intel_rapl_msr` が同じ `intel-rapl:0` に積算エネル�
 | BIOS の制御のとき | 学習中（GPU 100%・約 340W、GPU 65〜66℃）に pwm5 が 124〜143、fan5 が 650〜750 RPM（本人、2026-11-15）。ラジエーターのファンは、学習中（Package 70〜76℃）に pwm2 151〜158（fan2 1,246〜1,291 RPM）、合間（Package 39〜58℃。1 秒単位で上下する）に temp9 38〜45℃、pwm2 87〜109、fan2 927〜1,032 RPM（2026-11-15、読むだけ） |
 
 チャネルごとの回転数・pwm・BIOS の曲線と、どれが何かの見立て（未確認）は [machines.md の「ファン（2026-11-15）」](machines.md#ファン2026-11-15)。
+
+#### マザーボードの交換（2026-12-13）
+
+**2026-12-13 にマザーボードを替えた。新しいボードではまだ入れていない（env は `CASE_FAN_CONTROL=0`）。** この節より上・下の表と記録（nct6798、pwm2・pwm5・pwm6、BIOS の曲線）は前のボードのもの。
+
+- 前: ASUS TUF GAMING B760M-PLUS D4（Nuvoton NCT6798D、ドライバ `nct6775`、hwmon の name `nct6798`）
+- 後: GIGABYTE B760M AORUS ELITE DDR4 GEN5（DMI の board_name。BIOS F6、2026-09-29）。CPU（i7-13700KF）・GPU（RTX 3090）は同じ
+
+交換のあと読んだこと（2026-12-13、sudo なし。カーネル 7.0.0-44-generic）:
+
+- hwmon は acpitz・r8169_0_400:00・nvme・gigabyte_wmi（温度 6 つだけ。ファンと pwm はない）・coretemp だけ。Super I/O の hwmon がない
+- `fan2go.service` は「no hwmon fan matched fan config」「FATAL: No valid fan configurations」で落ち、10 秒ごとに起動し直していた。`ExecStopPost` の `case-fan-restore-bios` も「hwmon nct6798 が見つかりません」で 1 を返していた（ボードが変わったので、記録の `nct6798 5 5` を戻す先がない）。ファンは BIOS の制御のまま回っている
+- `/etc/modules-load.d/case-fan-control.conf` は前のボードの `nct6775`（読み込まれるが、チップを見つけない）
+- カーネルの `it87` は、IT8689E を知らない（`modinfo` の中の名前の一覧にない。IT87952E はある）。カーネルのドキュメントでは IT8689E の対応は 7.1 から。`it87` のオプションは `force_id`・`ignore_resource_conflict`・`update_vbat`・`fix_pwm_polarity`
+- ACPI に `\_SB_.PC00.LPCB.SIO1`（PNP0C02。Super I/O の場所の予約と見られる）がある。予約している I/O の範囲は root でないと読めず、未確認
+- USB に「ITE Tech. Inc. GIGABYTE Device」（048d:5711）がある。これは LED の制御器の見込みで、ファンの Super I/O ではない
+- Secure Boot は入（`mokutil --sb-state`）。自分の MOK の鍵はまだない（`/var/lib/shim-signed/mok/` は空）。NVIDIA のドライバは Ubuntu の署名済みのモジュール（`linux-modules-nvidia-595-open-*`）で、DKMS は使っていない（`dkms` は入っていない）
+- カーネルを作ったコンパイラ（gcc 13.3.0）と `/usr/bin/gcc`（gcc-13）は同じ。ヘッダー（`linux-headers-7.0.0-44-generic`、`linux-headers-generic-hwe-24.04`）は入っている
+
+見立て（未確認）: Super I/O は ITE の IT8689E（同じ世代の GIGABYTE のボードの例。IT87952E がもう 1 つ載っていることもある）。カーネル 7.0 の `it87` では掴めないので、[frankcrawford/it87](https://github.com/frankcrawford/it87)（IT8689E・IT87952E に対応。新しい GIGABYTE のボードのファンの制御に要る MMIO も既定で使う）を DKMS で入れる。ACPI とのぶつかりは、GRUB の `acpi_enforce_resources=lax` でなく、it87 だけに許す `ignore_resource_conflict=1`（env の `CASE_FAN_MODULE_OPTIONS`。`/etc/modprobe.d/case-fan-control.conf` に書く）。同じ世代の GIGABYTE のボードでは要ったという報告がある。要るかどうかはこの機械では未確認
+
+env の値（2026-12-13）: `CASE_FAN_CONTROL=0`、`CASE_FAN_MODULE=it87`、`CASE_FAN_MODULE_OPTIONS=ignore_resource_conflict=1`、`CASE_FAN_HWMON=it8689`（未確認）、`CASE_FAN_CHANNELS` は空（未確認）。曲線と CPU の温度（coretemp の temp1）は前のまま。
+
+スクリプトの変更（2026-12-13）: `CASE_FAN_MODULE_OPTIONS`（modprobe.d に書く。`--probe --load-module` も付けて読み込む。`--uninstall` で消す。`--check` で比べる）、it87 の系統の hwmon の name（`it87`・`it8689`・`it87952` など）を Super I/O として数える、`--probe` にドライバのファイル（DKMS のものか）と it87 向けの見立てを出す、`--check` で modules-load.d・modprobe.d の中身も比べる。dekahamuntu は `CASE_FAN_MODULE_OPTIONS` が空なので、書くものは変わらない（`--check` の比べが 2 行増えるだけ）。
+
+##### 新しいボードに入れる手順（本人が chibihamuntu で流す。sudo）
+
+0. Mac の変更を origin の develop に入れてから、chibihamuntu で取る
+
+```bash
+cd ~/.config/nix-config
+git pull --ff-only
+```
+
+1. 落ち続けている fan2go を外す（前のボードの記録と、`/var/lib/fan2go` の解析の結果も消す。解析の結果はファンの id だけが鍵なので、新しいボードでもチャネルが 5 なら前のボードの結果を使ってしまう）
+
+```bash
+scripts/install-case-fan-control-ubuntu.sh --uninstall   # sudo。戻すスクリプトの「hwmon nct6798 が見つかりません」は出てよい（続く）
+scripts/install-case-fan-control-ubuntu.sh --check       # 「同じ: 何も入っていない」
+```
+
+2. frankcrawford/it87 を DKMS で入れる（commit を固定する。2026-12-11 の 894c410）
+
+```bash
+sudo apt-get update && sudo apt-get install -y dkms
+git clone https://github.com/frankcrawford/it87.git ~/src/it87   # ディレクトリの名前は it87 のまま（dkms-install.sh が名前に使う）
+cd ~/src/it87 && git checkout --detach 894c4107d329563d8871cbab5709bc9b267e7711
+sudo ./dkms-install.sh
+```
+
+- Secure Boot が入なので、DKMS は初めてのとき MOK の鍵（`/var/lib/shim-signed/mok/MOK.der`）を作り、登録の合言葉を聞いてくる（`update-secureboot-policy --enroll-key`。次の起動の画面で同じ合言葉を打つ）。聞かれなかったら `sudo mokutil --import /var/lib/shim-signed/mok/MOK.der`
+- 最後の `modprobe it87` は、鍵を登録して起動し直すまで「Key was rejected by service」などで失敗してよい
+- 確かめる: `dkms status`（`it87/…, 7.0.0-44-generic, x86_64: installed`）、`modinfo -n it87`（`/lib/modules/7.0.0-44-generic/updates/dkms/it87.ko…`）、`mokutil --test-key /var/lib/shim-signed/mok/MOK.der`（まだ「not enrolled」）
+
+3. 起動し直す（**画面とキーボードが要る**。青い MokManager の画面で Enroll MOK → Continue → Yes → 合言葉 → Reboot。10 秒で何もしないと登録せずに起動する）。起動したら `mokutil --test-key /var/lib/shim-signed/mok/MOK.der` が「already enrolled」
+
+4. 調べる（it87 を `ignore_resource_conflict=1` 付きで一時的に読み込む。ファンは変えない）
+
+```bash
+cd ~/.config/nix-config
+scripts/install-case-fan-control-ubuntu.sh --probe --load-module
+```
+
+見るところ: 「ドライバ it87 のファイル」が `updates/dkms`、カーネルのログの「it87: Found IT8689E chip at …」、hwmon の name（`it8689` か。`it87952` もあるか）、pwm と fan の番号と回転数、`pwmN_enable`。ここで出た name が `it8689` でなければ env を直す。チップが見つからないとき・署名で断られたときは、ここで止めて出力を残す
+
+5. どのチャネルがケースファンかを見分ける（10 秒だけ全開にして戻す。CPU_FAN・ポンプは env に入れない）
+
+```bash
+scripts/install-case-fan-control-ubuntu.sh --identify <N>   # 4 で回転数のある pwm ごとに
+```
+
+6. 結果（hwmon の name・ケースファンのチャネル）を env（`CASE_FAN_HWMON`・`CASE_FAN_CHANNELS`・`CASE_FAN_CONTROL=1`）に書き、origin の develop に入れてから、chibihamuntu で入れる
+
+```bash
+cd ~/.config/nix-config && git pull --ff-only
+scripts/install-case-fan-control-ubuntu.sh --print-config   # fans の platform が it8689、pwmChannel が 5 で見分けた番号
+scripts/install-case-fan-control-ubuntu.sh                  # sudo。fan2go の初回の解析が走る（数分。ファンの回転が上下する）
+scripts/install-case-fan-control-ubuntu.sh --check          # 「全部同じです。」
+```
+
+7. 起動し直して、起動のたびに効くかを確かめる（modules-load.d の it87、modprobe.d の `ignore_resource_conflict=1`、DKMS の it87）
+
+確かめ方:
+
+```bash
+systemctl status fan2go --no-pager                   # active (running)、起動し直しが続いていない
+journalctl -u fan2go -b --no-pager | tail -30        # FATAL・no hwmon fan matched がない
+cat /run/fan2go/case-fan-gpu-temp.status             # 「<時刻> ok <ミリ度> gpus=1」
+cat /etc/modprobe.d/case-fan-control.conf /etc/modules-load.d/case-fan-control.conf /etc/fan2go/case-fan-restore.conf
+d=$(grep -l '^it8689$' /sys/class/hwmon/hwmon*/name | xargs dirname)
+watch -n 2 "grep -H . $d/pwm<N> $d/pwm<N>_enable $d/fan<N>_input"   # enable=1、GPU に負荷をかけると pwm と回転数が上がる
+sudo systemctl stop fan2go && grep -H . $d/pwm<N>_enable && sudo systemctl start fan2go   # 止めると記録の値（BIOS の制御）に戻る
+```
+
+`sensors` は入っていない（`lm-sensors` の道具はない。`libsensors-config` だけ）。見たければ `sudo apt-get install lm-sensors` のあと `sensors`。
+
+残っている未確認: Super I/O が本当に IT8689E か（IT87952E も載っているか）、`ignore_resource_conflict` が要るか、frankcrawford/it87（894c410）がカーネル 7.0.0-44 で作れるか、hwmon の name、どのヘッダーにケースファン・ポンプ・ラジエーターのファンがつながっているか、`pwmN_enable` の BIOS の値（it87 では 2 が自動の見込み）、IT8689E で pwm を書いて回転が変わるか（版によって効かないという報告がある。`--identify` で確かめる）、fan2go の `platform: it8689` が一致するか（`--print-config` と入れるときの `fan2go config validate`、起動で確かめる）。
 
 #### ラジエーターのファン（pwm2）も操る
 

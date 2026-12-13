@@ -730,7 +730,7 @@ scripts/install-case-fan-control-ubuntu.sh --print-config   # 書く予定の fa
 scripts/install-case-fan-control-ubuntu.sh
 ```
 
-入れるスクリプトがすること: `libsensors5`（なければ apt）、`/etc/modules-load.d/case-fan-control.conf`、fan2go を止めた状態で BIOS の `pwmN_enable` を `/etc/fan2go/case-fan-restore.conf` に記録、fan2go と 2 つのスクリプトを置く、`/etc/fan2go/fan2go.yaml` を書いて `fan2go config validate` を通す（通らなければ何も起動しない）、`fan2go.service` を有効にして起動、15 秒後の状態を出す。
+入れるスクリプトがすること: `libsensors5`（なければ apt）、`/etc/modules-load.d/case-fan-control.conf`、`/etc/modprobe.d/case-fan-control.conf`（env の `CASE_FAN_MODULE_OPTIONS` が空でないときだけ。dekahamuntu は空なので書かない。chibihamuntu の it87 で足した。2026-12-13）、fan2go を止めた状態で BIOS の `pwmN_enable` を `/etc/fan2go/case-fan-restore.conf` に記録、fan2go と 2 つのスクリプトを置く、`/etc/fan2go/fan2go.yaml` を書いて `fan2go config validate` を通す（通らなければ何も起動しない）、`fan2go.service` を有効にして起動、15 秒後の状態を出す。
 
 初回の解析: fan2go 0.15.0 は、初めて見るファンの PWM と RPM の関係を一度だけ測る（ファンを止めたり全開にしたりする）。dekahamuntu では 4 チャネルが同時に始まり、全体で約 1 分 45 秒で終わった（下の「実機で確かめた値」）。結果は `/var/lib/fan2go/fan2go.db` に残り、2 回目からは測らない。測っているあいだは温度で回らないので、ComfyUI・LLM を動かしていないときに入れる。
 
@@ -752,7 +752,7 @@ GPU に負荷をかけて（ComfyUI で数枚生成など）、`nvidia-smi` の�
 ```bash
 sudo systemctl stop fan2go        # 一時的に BIOS の制御へ（起動すればまた操る）
 sudo systemctl disable --now fan2go   # 次の起動からも操らない
-scripts/install-case-fan-control-ubuntu.sh --uninstall   # 全部外す（unit・設定・fan2go・modules-load・GRUB の lax）。そのあと env の CASE_FAN_CONTROL=0
+scripts/install-case-fan-control-ubuntu.sh --uninstall   # 全部外す（unit・設定・fan2go・modules-load・modprobe.d のオプション・GRUB の lax）。そのあと env の CASE_FAN_CONTROL=0
 ```
 
 `CASE_FAN_ACPI_LAX` だけ戻すときは、env を 0 にして入れるスクリプトを流す（GRUB の drop-in を消して `update-grub`。次の起動から）。

@@ -63,6 +63,8 @@ unset _ubuntu_host_repo
 : "${CASE_FAN_CONTROL:=0}"
 # Super I/O のドライバ（/etc/modules-load.d に書いて起動のたびに読み込む）
 : "${CASE_FAN_MODULE:=nct6775}"
+# そのドライバのオプション（「名前=値」を空白区切り。/etc/modprobe.d/case-fan-control.conf に書く。例: it87 の ignore_resource_conflict=1）。空なら書かない
+: "${CASE_FAN_MODULE_OPTIONS:=}"
 # 操る hwmon の name（例: nct6799）。--probe の出力から決める
 : "${CASE_FAN_HWMON:=}"
 # 操る pwm のチャネル（空白区切り。RPM の番号が違えば pwm:rpm）。CPU_FAN は入れない

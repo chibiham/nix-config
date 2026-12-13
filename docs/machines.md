@@ -30,7 +30,7 @@
 | 部品 | メーカー・製品名 | 型番 | 主要な仕様 | 出どころ |
 |---|---|---|---|---|
 | CPU | Intel Core i7-13700KF | BX8071513700KF（BOX） | 16 コア（P 8 + E 8）24 スレッド、最大 5.40GHz、キャッシュ 30MB、Processor Base Power 125W・Maximum Turbo Power 253W、FCLGA1700、DDR5 5600 / DDR4 3200 MT/s まで、最大 192GB、PCIe 5.0・4.0（20 レーン）。仕様のページに内蔵 GPU の項目はない | 本人（型番）、仕様（Intel） |
-| マザーボード | ASUS TUF GAMING B760M-PLUS D4 | — | Micro ATX（24.4 × 24.4cm）、Intel B760、LGA1700、DDR4 DIMM ×4（最大 128GB、2133〜5333 MT/s。3333 以上は OC）、PCIe 5.0 x16 ×1（CPU）、PCIe 4.0 x16 形状 ×1（x4 動作、チップセット）、PCIe 4.0 x1 ×1、M.2 ×2（どちらも PCIe 4.0 x4。M.2_1 は CPU、M.2_2 はチップセット）、SATA ×4、有線 Realtek 2.5GbE、ファンのヘッダー（4pin）は CPU ×1・CPU OPT ×1・AIO ポンプ ×1・ケース ×3。Wi-Fi の規格は仕様のページで確かめられなかった | 本人、仕様（ASUS） |
+| マザーボード | GIGABYTE B760M AORUS ELITE DDR4 GEN5（2026-12-13 に替えた。前は ASUS TUF GAMING B760M-PLUS D4。下の「マザーボードの交換（2026-12-13）」） | 未確認 | Intel B760・LGA1700・DDR4 は名前からの読み。ほかの仕様（形・スロット・ファンのヘッダー・Super I/O）は未確認（GIGABYTE の仕様のページは読めなかった） | 実機（DMI） |
 | メモリ | Acclamator OUNCE（DDR4-3200 32GB ×2、白ヒートシンク） | 未確認（商品名に出ていない） | 本人: DDR4 PC4-25600（3200MHz）、32GB ×2、CL22（最初の一覧）、電圧は最初の一覧が 1.2V・2 回目が 1.35V。実機: 2026-11-14 に XMP を入れて 3,200 MT/s（SMBIOS の速度の欄・動いている速度とも 3,200）。それまでは 2,666 MT/s で動いていた（下の「食い違い」） | 本人（2 回）、実機 |
 | GPU | Gigabyte GeForce RTX 3090 GAMING（OC の有無は未確認） | 本人: GV-N3090GAMING（後ろは未確認）。実機: PCI のサブシステム 1458:4043（どの製品かは照らせなかった） | Gigabyte の GAMING OC 24G（GV-N3090GAMING OC-24GD）の仕様（検索の抜粋）: 24GB GDDR6X、384bit、コアクロック 1,755MHz（同じページの基準のカードは 1,695MHz）、補助電源 8pin ×2、推奨の電源 750W、320 × 129 × 55mm（ギリシャのページの抜粋だけ）、出力 DisplayPort 1.4a ×3・HDMI 2.1 ×2（オランダのページの抜粋）。スロット数は未確認。手元が OC 版でなければ、クロックは違うかもしれない。NVIDIA の RTX 3090 の基準の仕様: 10,496 CUDA コア、グラフィックスカードの電力 350W、NVLink あり | 本人、実機、仕様（Gigabyte の GAMING OC 24G。検索の抜粋）、仕様（NVIDIA の基準） |
 | SSD（SATA） | Fanxiang S101 2TB | 未確認 | 本人: 2.5 インチ 7mm、SATA 6Gb/s、3D NAND TLC。仕様: SATA III 6Gb/s、最大 読み 520MB/s・書き 480MB/s（S101 の 1TB の製品ページの値。2TB の値と TBW は未確認） | 本人、仕様（Fanxiang） |
@@ -40,6 +40,14 @@
 | ケース | CPS（PCCOOLER）C3 T500 ARGB WH（ピラーレス） | C3T500-ARGB-WH | ATX ケース、415 × 295 × 368mm、ATX / M-ATX / ITX、付属ファン 120mm ×6（背面 1・側面 2・底面 3、ARGB）、ラジエーター 上 240/280/360・背面 120/140・側面 240・底面 240/280/360mm、GPU 400mm まで、CPU クーラー 175mm まで、電源 200mm まで、3.5 インチ ×2・2.5 インチ ×1、拡張スロット 6。メーカーのページは BK（黒）の値で、WH が同じかは未確認 | 本人、仕様（PCCOOLER） |
 
 本人の一覧で CPU クーラーが 2 回出ているのは、同じもの 1 つと読む。
+
+### マザーボードの交換（2026-12-13）
+
+- 2026-12-13 に、ASUS TUF GAMING B760M-PLUS D4 から GIGABYTE B760M AORUS ELITE DDR4 GEN5 に替えた（DMI: board_vendor「Gigabyte Technology Co., Ltd.」、board_name「B760M AORUS ELITE DDR4 GEN5」、BIOS F6（2026-09-29））。CPU・GPU は同じ
+- 交換のあと（カーネル 7.0.0-44-generic）: hwmon は acpitz・r8169_0_400:00（有線 LAN。Realtek）・nvme・gigabyte_wmi（温度だけ）・coretemp。Super I/O の hwmon はまだない。Secure Boot は入。USB に「ITE Tech. Inc. GIGABYTE Device」（048d:5711。LED の制御器の見込み）
+- Super I/O は ITE の IT8689E の見込み（未確認）。ケースファンの制御を直す手順は [ubuntu-server.md の「マザーボードの交換（2026-12-13）」](ubuntu-server.md#マザーボードの交換2026-12-13)
+- このページのほかの節（「実機で読んだ値（2026-11-13）」「ファン（2026-11-15）」など）のボード・ファン・チャネルの値は、前のボードのもの
+- 前のボードの仕様（ASUS TUF GAMING B760M-PLUS D4）: Micro ATX（24.4 × 24.4cm）、Intel B760、LGA1700、DDR4 DIMM ×4（最大 128GB、2133〜5333 MT/s。3333 以上は OC）、PCIe 5.0 x16 ×1（CPU）、PCIe 4.0 x16 形状 ×1（x4 動作、チップセット）、PCIe 4.0 x1 ×1、M.2 ×2（どちらも PCIe 4.0 x4。M.2_1 は CPU、M.2_2 はチップセット）、SATA ×4、有線 Realtek 2.5GbE、ファンのヘッダー（4pin）は CPU ×1・CPU OPT ×1・AIO ポンプ ×1・ケース ×3。Wi-Fi の規格は仕様のページで確かめられなかった
 
 ### 実機で読んだ値（2026-11-13）
 

@@ -3,7 +3,7 @@
 # 値はホストの設定（hosts/ubuntu/<ホスト名>.env の CASE_FAN_*）から決める。既定は切（CASE_FAN_CONTROL=0）。
 #
 #   install-case-fan-control-ubuntu.sh --probe                 # 読むだけ（sudo 不要）。ドライバ・pwm・fan・温度を出し、env の値の手がかりを出す
-#   install-case-fan-control-ubuntu.sh --probe --load-module   # Super I/O のドライバ（CASE_FAN_MODULE）を一時的に読み込んでから調べる（sudo。再起動で消える。ファンは変えない）
+#   install-case-fan-control-ubuntu.sh --probe --load-module   # Super I/O のドライバ（CASE_FAN_MODULE。CASE_FAN_MODULE_OPTIONS を付けて）を一時的に読み込んでから調べる（sudo。再起動で消える。ファンは変えない）
 #   install-case-fan-control-ubuntu.sh --identify <チャネル>   # そのチャネルを 10 秒だけ全開にして RPM を見せ、元に戻す（sudo。どのファンがどれかを見分ける。CASE_FAN_HWMON が空なら、pwm のある Super I/O が 1 つのときそれを使う）
 #   install-case-fan-control-ubuntu.sh --identify <チャネル> --stop [--allow-pump]   # 全開の代わりに 10 秒だけ止める（pwm=0）。BIOS の曲線が全点 255・BIOS が全開（enable=0）のチャネル（ポンプなど）は --allow-pump がないと断る
 #   install-case-fan-control-ubuntu.sh --print-config          # 書く予定の /etc/fan2go/fan2go.yaml を出すだけ（sudo 不要）
@@ -18,6 +18,7 @@
 # BIOS のモード（戻し先の pwmN_enable。いま 1 なら case-fan-restore.conf の記録）が全開（0）・SmartFan IV（5）でない・分からないチャネルも止まる。
 # --identify は、元へ戻せなかったら（pwm・enable の書き戻しの失敗、読み戻しの食い違い）手で戻すコマンドを出し、0 でない終了コードで終わる。
 # OS の再起動はしない。acpi_enforce_resources=lax（GRUB）は CASE_FAN_ACPI_LAX=1 のときだけ入れる。
+# ドライバのオプション（CASE_FAN_MODULE_OPTIONS。例 it87 の ignore_resource_conflict=1）は /etc/modprobe.d/case-fan-control.conf に書く。
 set -euo pipefail
 
 FAN2GO_VERSION=0.15.0
@@ -37,6 +38,7 @@ RESTORE_CONF=$CONFIG_DIR/case-fan-restore.conf
 BIOS_MODE_RECORD=$RESTORE_CONF
 UNIT_FILE=/etc/systemd/system/fan2go.service
 MODULES_LOAD_FILE=/etc/modules-load.d/case-fan-control.conf
+MODPROBE_OPTIONS_FILE=/etc/modprobe.d/case-fan-control.conf
 GRUB_DROPIN=/etc/default/grub.d/60-case-fan-acpi-lax.cfg
 STATUS_FILE=/run/fan2go/case-fan-gpu-temp.status
 # GPU の温度が読めないときに出す温度（℃）。曲線の最大の温度より高くして、全開にする
@@ -139,6 +141,7 @@ if [[ -n "${CASE_FAN_TEST_INSTALL_ROOT:-}" ]]; then
   RESTORE_CONF=$install_root$RESTORE_CONF
   UNIT_FILE=$install_root$UNIT_FILE
   MODULES_LOAD_FILE=$install_root$MODULES_LOAD_FILE
+  MODPROBE_OPTIONS_FILE=$install_root$MODPROBE_OPTIONS_FILE
   GRUB_DROPIN=$install_root$GRUB_DROPIN
   STATUS_FILE=$install_root$STATUS_FILE
 fi
@@ -184,8 +187,26 @@ find_hwmon() {
   printf '%s\n' "${found[0]}"
 }
 
-# Super I/O のファン制御のチップ（nct6775 の系統と、nct6683 の系統）の name か
-is_superio_name() { [[ "$1" =~ ^(nct6[0-9]{3}|nct5[0-9]{3})$ ]]; }
+# Super I/O のファン制御のチップ（nct6775 の系統と、nct6683 の系統と、it87 の系統（it87・it8689・it87952 など））の name か
+is_superio_name() { [[ "$1" =~ ^(nct6[0-9]{3}|nct5[0-9]{3}|it87|it8[0-9]{3}|it87[0-9]{3})$ ]]; }
+
+# CASE_FAN_MODULE_OPTIONS の形（「名前=値」を空白区切り。値は英数字・_・,・-）。空はよい
+check_module_options() {
+  [[ -z "$CASE_FAN_MODULE_OPTIONS" || "$CASE_FAN_MODULE_OPTIONS" =~ ^[a-z0-9_]+=[A-Za-z0-9_,-]+(\ [a-z0-9_]+=[A-Za-z0-9_,-]+)*$ ]] ||
+    die "CASE_FAN_MODULE_OPTIONS は「名前=値」を空白 1 つで区切る（例: ignore_resource_conflict=1）: $CASE_FAN_MODULE_OPTIONS"
+}
+
+# /etc/modules-load.d に書く中身
+render_modules_load() {
+  printf '# install-case-fan-control-ubuntu.sh が書く（ケースファンの制御）\n%s\n' "$CASE_FAN_MODULE"
+}
+
+# /etc/modprobe.d に書く中身（オプションが空なら空）
+render_modprobe_options() {
+  [[ -n "$CASE_FAN_MODULE_OPTIONS" ]] || return 0
+  printf '# install-case-fan-control-ubuntu.sh が書く（hosts/ubuntu/%s.env の CASE_FAN_MODULE_OPTIONS）\noptions %s %s\n' \
+    "$UBUNTU_HOST" "$CASE_FAN_MODULE" "$CASE_FAN_MODULE_OPTIONS"
+}
 
 # --identify が操る hwmon を決め、id_dir・id_name・id_how を決める。決まらなければ理由を id_why に入れて 1 で返る。
 # CASE_FAN_HWMON が書いてあればその name。空なら、Super I/O の name で pwm のある hwmon がちょうど 1 つのときそれ（env に書く前に使うため）
@@ -815,16 +836,29 @@ probe() {
   else
     echo "  起動オプション: acpi_enforce_resources=lax なし"
   fi
-  echo "  nct6775 の ASUS WMI のボード一覧に「$board」が: $(board_in_nct6775_list "$board")"
-  echo "  ホストの設定: hosts/ubuntu/$UBUNTU_HOST.env（CASE_FAN_CONTROL=$CASE_FAN_CONTROL CASE_FAN_MODULE=$CASE_FAN_MODULE CASE_FAN_HWMON=${CASE_FAN_HWMON:-空} CASE_FAN_CHANNELS=${CASE_FAN_CHANNELS:-空} CASE_FAN_RAD_CHANNELS=${CASE_FAN_RAD_CHANNELS:-空} CASE_FAN_ACPI_LAX=$CASE_FAN_ACPI_LAX）"
+  if [[ "$CASE_FAN_MODULE" == nct6775 ]]; then
+    echo "  nct6775 の ASUS WMI のボード一覧に「$board」が: $(board_in_nct6775_list "$board")"
+  fi
+  local mod_file mod_ver
+  mod_file="$(modinfo -n "$CASE_FAN_MODULE" 2>/dev/null || true)"
+  mod_ver="$(modinfo -F version "$CASE_FAN_MODULE" 2>/dev/null || true)"
+  echo "  ドライバ $CASE_FAN_MODULE のファイル: ${mod_file:-見つからない}${mod_ver:+（版 $mod_ver）}"
+  [[ "$mod_file" != */updates/dkms/* ]] || echo "    （DKMS で入れたもの。カーネルに入っているものより先に使われる）"
+  echo "  ホストの設定: hosts/ubuntu/$UBUNTU_HOST.env（CASE_FAN_CONTROL=$CASE_FAN_CONTROL CASE_FAN_MODULE=$CASE_FAN_MODULE CASE_FAN_MODULE_OPTIONS=${CASE_FAN_MODULE_OPTIONS:-空} CASE_FAN_HWMON=${CASE_FAN_HWMON:-空} CASE_FAN_CHANNELS=${CASE_FAN_CHANNELS:-空} CASE_FAN_RAD_CHANNELS=${CASE_FAN_RAD_CHANNELS:-空} CASE_FAN_ACPI_LAX=$CASE_FAN_ACPI_LAX）"
 
   if "$load_module"; then
     echo
+    check_module_options
     echo "== $CASE_FAN_MODULE を一時的に読み込む（再起動で消える。ファンの制御は変えない）"
-    if modprobe "$CASE_FAN_MODULE"; then
-      ok "modprobe $CASE_FAN_MODULE"
+    if grep -q "^$CASE_FAN_MODULE " /proc/modules 2>/dev/null && [[ -n "$CASE_FAN_MODULE_OPTIONS" ]]; then
+      warn "$CASE_FAN_MODULE はもう読み込まれている。オプション（$CASE_FAN_MODULE_OPTIONS）を効かせるなら、外してから流す: sudo modprobe -r $CASE_FAN_MODULE"
+    fi
+    # オプションは「名前=値」の空白区切りなので、わざと分ける
+    # shellcheck disable=SC2086
+    if modprobe "$CASE_FAN_MODULE" $CASE_FAN_MODULE_OPTIONS; then
+      ok "modprobe $CASE_FAN_MODULE $CASE_FAN_MODULE_OPTIONS"
     else
-      ng "modprobe $CASE_FAN_MODULE が失敗した（チップが見つからない・ACPI とぶつかった。下のカーネルのログを見る）"
+      ng "modprobe $CASE_FAN_MODULE が失敗した（チップが見つからない・ACPI とぶつかった・署名が通らない。下のカーネルのログを見る）"
     fi
     sleep 1
   fi
@@ -832,7 +866,7 @@ probe() {
   echo
   echo "== 読み込まれているドライバ"
   local m loaded=" "
-  for m in nct6775 nct6775_core nct6683 asus_ec_sensors asus_wmi_sensors k10temp; do
+  for m in nct6775 nct6775_core nct6683 it87 asus_ec_sensors asus_wmi_sensors gigabyte_wmi k10temp; do
     if grep -q "^$m " /proc/modules 2>/dev/null; then
       echo "  $m: 読み込み済み"
       loaded+="$m "
@@ -855,7 +889,7 @@ probe() {
   echo "== カーネルのログ（Super I/O・ACPI のぶつかり）"
   local log hits conflict=false
   if log="$(kernel_log)"; then
-    hits="$(grep -iE 'nct6775|nct6683|nct67[0-9]{2}|conflicts with OpRegion|resource conflict|acpi_enforce_resources' <<<"$log" | tail -20 || true)"
+    hits="$(grep -iE 'nct6775|nct6683|nct67[0-9]{2}|it87|conflicts with OpRegion|resource conflict|acpi_enforce_resources|Key was rejected|module verification failed' <<<"$log" | tail -20 || true)"
     if [[ -n "$hits" ]]; then
       # shellcheck disable=SC2001
       sed 's/^/  /' <<<"$hits"
@@ -921,17 +955,26 @@ probe() {
         echo "      （いまの読み込みが一時的なら、再起動で消える。常に読み込む設定 $MODULES_LOAD_FILE は、入れるときにスクリプトが書く）"
       fi
     fi
-  elif [[ "$loaded" != *" $CASE_FAN_MODULE "* && "$loaded" != *" nct6775 "* ]]; then
+  elif [[ "$loaded" != *" $CASE_FAN_MODULE "* && ( "$CASE_FAN_MODULE" != nct6775 || "$loaded" != *" nct6775 "* ) ]]; then
     warn "Super I/O のドライバ（$CASE_FAN_MODULE）が読み込まれていない（Ubuntu は自動では読み込まない）"
     echo "  次: $0 --probe --load-module   （一時的に読み込んでから、もう一度調べる。再起動で消える）"
   elif "$conflict" && ! grep -qw 'acpi_enforce_resources=lax' /proc/cmdline; then
-    warn "nct6775 は読み込まれたが、ACPI が Super I/O の場所を握っていて掴めない。acpi_enforce_resources=lax が要りそう"
-    echo "  lax は、ACPI（BIOS）と同じ I/O をドライバも触ることを許す（BIOS とドライバが同時に触ると読み違いが起きうる。広く使われている回避）"
-    echo "  入れるなら: hosts/ubuntu/$UBUNTU_HOST.env に CASE_FAN_ACPI_LAX=1 → $0（GRUB を書き換える）→ 再起動 → --probe"
+    warn "$CASE_FAN_MODULE は読み込まれたが、ACPI が Super I/O の場所を握っていて掴めない。ACPI とのぶつかりを許す設定が要りそう"
+    echo "  許すと、ACPI（BIOS）と同じ I/O をドライバも触る（BIOS とドライバが同時に触ると読み違いが起きうる。広く使われている回避）"
+    if [[ "$CASE_FAN_MODULE" == it87 ]]; then
+      echo "  it87 なら、このドライバだけ許す: hosts/ubuntu/$UBUNTU_HOST.env に CASE_FAN_MODULE_OPTIONS=\"ignore_resource_conflict=1\" → sudo modprobe -r it87 → $0 --probe --load-module"
+    else
+      echo "  入れるなら: hosts/ubuntu/$UBUNTU_HOST.env に CASE_FAN_ACPI_LAX=1 → $0（GRUB を書き換える）→ 再起動 → --probe"
+    fi
   else
     warn "ドライバは読み込まれたが、Super I/O が見つからない。ACPI のぶつかりもログにない"
-    echo "  チップが nct6775 の系統でない見込み。nct6683（NCT6683/6686/6687）を試すなら: sudo modprobe nct6683 → --probe"
-    echo "  （nct6683 は多くのボードで読むだけ。pwm が出なければ、このやり方ではケースファンを操れない）"
+    if [[ "$CASE_FAN_MODULE" == it87 ]]; then
+      echo "  カーネルの it87 が、このチップを知らない見込み（7.0 の it87 は IT8689E を知らない）。DKMS で frankcrawford/it87 を入れる（docs/ubuntu-server.md の「マザーボードの交換（2026-12-13）」）"
+    else
+      echo "  チップが nct6775 の系統でない見込み。nct6683（NCT6683/6686/6687）を試すなら: sudo modprobe nct6683 → --probe"
+      echo "  （nct6683 は多くのボードで読むだけ。pwm が出なければ、このやり方ではケースファンを操れない）"
+      echo "  GIGABYTE のボードなら ITE のチップ（it87）の見込み: CASE_FAN_MODULE=it87 にして --probe --load-module"
+    fi
   fi
   if pick_identify_hwmon; then
     echo "  --identify が使う hwmon: $id_name（$(basename "$id_dir")。$id_how）"
@@ -1015,6 +1058,40 @@ check_file() {
   else
     check_differ "$label: $installed が、このチェックアウトの ${want#"$REPO_DIR"/} と違う（入っているもの $(sha256_hex "$installed" | cut -c1-8)…、このチェックアウト $(sha256_hex "$want" | cut -c1-8)…）"
     echo "    差を見る: diff -u $installed $want"
+  fi
+}
+
+# 入っているファイル $2 と、このチェックアウトが書く中身 $3（文字列）を比べる。$1 は名前
+check_text() {
+  local label="$1" installed="$2" want="$3"
+  if [[ ! -e "$installed" ]]; then
+    check_differ "$label: $installed がない"
+  elif [[ ! -r "$installed" ]]; then
+    check_unknown "$label: $installed を読めない"
+  elif cmp -s -- "$installed" <(printf '%s' "$want"); then
+    check_same "$label（$installed）"
+  else
+    check_differ "$label: $installed が、このチェックアウトの書くものと違う（いま: $(grep -v '^#' "$installed" | tr '\n' ' ')、書くもの: $(grep -v '^#' <<<"$want" | tr '\n' ' ')）"
+  fi
+}
+
+# Super I/O のドライバの読み込み（modules-load.d）と、そのオプション（modprobe.d）
+check_module_files() {
+  if [[ ! "$CASE_FAN_MODULE_OPTIONS" =~ ^([a-z0-9_]+=[A-Za-z0-9_,-]+(\ [a-z0-9_]+=[A-Za-z0-9_,-]+)*)?$ ]]; then
+    check_unknown "ドライバのオプション: CASE_FAN_MODULE_OPTIONS の形が違う（$CASE_FAN_MODULE_OPTIONS）"
+    return
+  fi
+  # 末尾の改行も比べるので、後ろに . を足してから外す
+  local want
+  want="$(render_modules_load; printf .)"
+  check_text "Super I/O のドライバの読み込み" "$MODULES_LOAD_FILE" "${want%.}"
+  if [[ -n "$CASE_FAN_MODULE_OPTIONS" ]]; then
+    want="$(render_modprobe_options; printf .)"
+    check_text "ドライバのオプション" "$MODPROBE_OPTIONS_FILE" "${want%.}"
+  elif [[ -e "$MODPROBE_OPTIONS_FILE" ]]; then
+    check_differ "ドライバのオプション: CASE_FAN_MODULE_OPTIONS は空なのに $MODPROBE_OPTIONS_FILE が残っている"
+  else
+    check_same "ドライバのオプション（なし）"
   fi
 }
 
@@ -1123,7 +1200,7 @@ do_check() {
   if [[ "$CASE_FAN_CONTROL" != 1 ]]; then
     echo "ケースファンの制御は切ってあります（hosts/ubuntu/$UBUNTU_HOST.env の CASE_FAN_CONTROL=$CASE_FAN_CONTROL）"
     local f left=()
-    for f in "$UNIT_FILE" "$FAN2GO_BIN" "$GPU_TEMP_BIN" "$RESTORE_BIN" "$CONFIG_FILE" "$RESTORE_CONF" "$MODULES_LOAD_FILE" "$GRUB_DROPIN"; do
+    for f in "$UNIT_FILE" "$FAN2GO_BIN" "$GPU_TEMP_BIN" "$RESTORE_BIN" "$CONFIG_FILE" "$RESTORE_CONF" "$MODULES_LOAD_FILE" "$MODPROBE_OPTIONS_FILE" "$GRUB_DROPIN"; do
       if [[ -e "$f" || -L "$f" ]]; then
         left+=("$f")
       fi
@@ -1144,6 +1221,7 @@ do_check() {
   check_file "GPU の温度のセンサー" "$GPU_TEMP_BIN" "$SCRIPT_DIR/case-fan-gpu-temp.sh"
   check_file "BIOS の制御へ戻すスクリプト" "$RESTORE_BIN" "$SCRIPT_DIR/case-fan-restore-bios.sh"
   check_config
+  check_module_files
   check_loaded_unit
   check_status
 
@@ -1394,10 +1472,20 @@ do_install() {
   source /etc/os-release
   [[ "$ID" == ubuntu && "$(uname -m)" == x86_64 ]] || die "このスクリプトはUbuntu x86_64専用です"
   [[ "$CASE_FAN_MODULE" =~ ^[a-z0-9_]+$ ]] || die "CASE_FAN_MODULE が使えません: $CASE_FAN_MODULE"
+  check_module_options
 
-  # Super I/O のドライバを起動のたびに読み込む
-  printf '# install-case-fan-control-ubuntu.sh が書く（ケースファンの制御）\n%s\n' "$CASE_FAN_MODULE" > "$MODULES_LOAD_FILE"
+  # Super I/O のドライバを起動のたびに読み込む（オプションがあれば modprobe.d に。空なら前のものを消す）
+  render_modules_load > "$MODULES_LOAD_FILE"
   chmod 0644 "$MODULES_LOAD_FILE"
+  if [[ -n "$CASE_FAN_MODULE_OPTIONS" ]]; then
+    render_modprobe_options > "$MODPROBE_OPTIONS_FILE"
+    chmod 0644 "$MODPROBE_OPTIONS_FILE"
+    if grep -q "^$CASE_FAN_MODULE " /proc/modules 2>/dev/null && ! find_hwmon "$CASE_FAN_HWMON" >/dev/null 2>&1; then
+      warn "$CASE_FAN_MODULE はオプションなしで読み込まれている見込み（hwmon $CASE_FAN_HWMON がない）。sudo modprobe -r $CASE_FAN_MODULE してから流し直す（再起動でもよい）"
+    fi
+  else
+    rm -f -- "$MODPROBE_OPTIONS_FILE"
+  fi
 
   set_grub_lax "$CASE_FAN_ACPI_LAX"
   if [[ "$CASE_FAN_ACPI_LAX" == 1 ]] && ! grep -qw 'acpi_enforce_resources=lax' /proc/cmdline; then
@@ -1459,7 +1547,7 @@ do_uninstall() {
   if [[ -x "$RESTORE_BIN" && -f "$RESTORE_CONF" ]]; then
     "$RESTORE_BIN" || true
   fi
-  rm -f -- "$UNIT_FILE" "$CONFIG_FILE" "$CONFIG_NEW" "$RESTORE_CONF" "$FAN2GO_BIN" "$GPU_TEMP_BIN" "$RESTORE_BIN" "$MODULES_LOAD_FILE"
+  rm -f -- "$UNIT_FILE" "$CONFIG_FILE" "$CONFIG_NEW" "$RESTORE_CONF" "$FAN2GO_BIN" "$GPU_TEMP_BIN" "$RESTORE_BIN" "$MODULES_LOAD_FILE" "$MODPROBE_OPTIONS_FILE"
   rmdir "$CONFIG_DIR" 2>/dev/null || true
   rm -rf -- /var/lib/fan2go
   systemctl daemon-reload

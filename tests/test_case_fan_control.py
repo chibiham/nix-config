@@ -613,6 +613,14 @@ class IdentifyHwmonTests(unittest.TestCase):
         self.assertIn("hwmon0: nct6799", line)
         self.assertIn("hwmon2: nct6798", line)
 
+    def test_it87_chip_is_a_superio(self):
+        # GIGABYTE のボードの ITE のチップ（it87 のドライバ。hwmon の name は it8689 など）も Super I/O として選ぶ
+        shutil.rmtree(self.fx.nct)
+        make_hwmon(self.fx.hwmon, 3, "it8689", {"pwm1": 100, "pwm1_enable": 2, "fan1_input": 900})
+        make_hwmon(self.fx.hwmon, 4, "gigabyte_wmi", {"temp1_input": 30000})
+        line = self.identify_line()
+        self.assertIn("it8689（hwmon3。CASE_FAN_HWMON が空なので", line)
+
     def test_written_hwmon_is_used_as_is(self):
         # 書いてあれば Super I/O から選ばない（もう 1 つあっても決まる）
         make_hwmon(self.fx.hwmon, 2, "nct6798", {"pwm1": 1, "pwm1_enable": 5, "fan1_input": 1})
@@ -1377,6 +1385,11 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.config.write_text(r.stdout)
         self.status.write_text("2026-12-03T17:45:40+00:00 ok 57000 gpus=2\n")
+        self.modules_load = self.root / "etc/modules-load.d/case-fan-control.conf"
+        self.modules_load.parent.mkdir(parents=True)
+        self.modules_load.write_text("# install-case-fan-control-ubuntu.sh が書く（ケースファンの制御）\nnct6775\n")
+        self.modprobe_options = self.root / "etc/modprobe.d/case-fan-control.conf"
+        self.modprobe_options.parent.mkdir(parents=True)
         self.show = self.fx.base / "show.txt"
         self.show.write_text(SHOW_NEW)
         tools = self.fx.base / "tools"
@@ -1425,7 +1438,8 @@ class CheckTests(unittest.TestCase):
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         for line in ["同じ: unit（", "同じ: GPU の温度のセンサー（", "同じ: BIOS の制御へ戻すスクリプト（",
-                     "同じ: fan2go.yaml（", "同じ: unit のファイルと、systemd が読み込んだ中身（NeedDaemonReload=no）",
+                     "同じ: fan2go.yaml（", "同じ: Super I/O のドライバの読み込み（", "同じ: ドライバのオプション（なし）",
+                     "同じ: unit のファイルと、systemd が読み込んだ中身（NeedDaemonReload=no）",
                      "同じ: 読み込まれた DeviceAllow（char-nvidia があり", "同じ: 起動のたびに起こす",
                      "同じ: fan2go が動いている", "読めている: GPU の温度の最後の読み: 2026-12-03T17:45:40+00:00 ok 57000 gpus=2",
                      "全部同じです。"]:
@@ -1517,6 +1531,32 @@ class CheckTests(unittest.TestCase):
         self.status.unlink()
         r = self.check()
         self.assert_found(r, f"読めない: GPU の温度の最後の読み: {self.status} がない")
+
+    def test_module_differs(self):
+        # 前のボードのドライバ（nct6775）が残っていて、env は it87
+        r = self.check(CASE_FAN_MODULE="it87")
+        self.assert_found(r, "違う: Super I/O のドライバの読み込み: ", "いま: nct6775", "書くもの: it87")
+
+    def test_module_options_same(self):
+        self.modules_load.write_text("# install-case-fan-control-ubuntu.sh が書く（ケースファンの制御）\nit87\n")
+        self.modprobe_options.write_text(
+            "# install-case-fan-control-ubuntu.sh が書く（hosts/ubuntu/no-such-host-for-tests.env の CASE_FAN_MODULE_OPTIONS）\n"
+            "options it87 ignore_resource_conflict=1\n")
+        r = self.check(CASE_FAN_MODULE="it87", CASE_FAN_MODULE_OPTIONS="ignore_resource_conflict=1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"同じ: ドライバのオプション（{self.modprobe_options}）", r.stdout)
+
+    def test_module_options_missing_or_left_over(self):
+        r = self.check(CASE_FAN_MODULE_OPTIONS="ignore_resource_conflict=1")
+        self.assert_found(r, f"違う: ドライバのオプション: {self.modprobe_options} がない")
+        self.modprobe_options.write_text("options nct6775 foo=1\n")
+        r = self.check()
+        self.assert_found(r, "違う: ドライバのオプション: CASE_FAN_MODULE_OPTIONS は空なのに")
+
+    def test_bad_module_options_are_not_called_same(self):
+        r = self.check(CASE_FAN_MODULE_OPTIONS="ignore_resource_conflict=1;reboot")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("読めない: ドライバのオプション: CASE_FAN_MODULE_OPTIONS の形が違う", r.stdout)
 
     def test_switched_off_with_nothing_installed(self):
         shutil.rmtree(self.root / "etc")
