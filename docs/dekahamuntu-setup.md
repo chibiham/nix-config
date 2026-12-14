@@ -24,7 +24,7 @@ dekahamuntu は chibihamuntu と同じく AI サーバーとして使う 2 台�
 エージェントには任せられない（画面・パスワード・ログイン・秘密が要る）ので、本人がこの順に行う。細かい手順は下の各節。
 
 1. Ubuntu Server 24.04.5 を、インストーラの起動メニューで **HWE カーネル** を選んで入れる（下の 1.。GA カーネルでは有線も Wi-Fi も見えない）。OpenSSH server を入れ、GitHub の公開鍵を取り込む
-2. 1Password に Vault `dekahamuntu` とアイテム（`CIVITAI_TOKEN`・`R2_CHIBIHAM_AI`）、その Vault だけを読める Service Account を作る（下の 0.）
+2. 1Password に Vault `dekahamuntu` とアイテム（`CIVITAI_TOKEN`・`R2_CHIBIHAM_AI`・`OPENROUTER_API_KEY`）、その Vault だけを読める Service Account を作る（下の 0.）
 3. Nix を入れ、このリポジトリを clone して `bootstrap-ubuntu.sh` を流す。Service Account のトークンを聞かれたら貼る（下の 2.〜4.）
    - 前提: 共通のマシン鍵 `~/.ssh/id_ed25519` を Mac から写す（下の 3. の「鍵を置く」。正は [ubuntu-server.md の「GitHubの鍵（共通のマシン鍵）」](ubuntu-server.md#githubの鍵共通のマシン鍵)）。鍵がないと、署名つきの commit と、自分のリポジトリの pull・push が通らない
 4. `install-tailscale-ubuntu.sh` で Tailscale に入れ、ブラウザで認証する（下の 5.）
@@ -50,6 +50,7 @@ dekahamuntu は chibihamuntu と同じく AI サーバーとして使う 2 台�
 1. **1Password**: Vault `dekahamuntu` を作り、chibihamuntu の Vault と同じ名前のアイテムを入れる
    - `CIVITAI_TOKEN`（credential フィールド）
    - `R2_CHIBIHAM_AI`（`access_key_id`・`secret_access_key`・`endpoint` フィールド）
+   - `OPENROUTER_API_KEY`（credential フィールド。dekahamuntu だけ。art-studio の「AI で書く」が使う。`home/hosts/dekahamuntu.nix` の `chibiham.ubuntu.opExtraSecrets`）
    - `op inject` は参照先が 1 つでも欠けると全体が失敗するので、bootstrap の前に揃えておく。中身を chibihamuntu と同じにするか、dekahamuntu 用に分けた鍵にするかは本人が決める
 2. **1Password の Service Account**: Vault `dekahamuntu` だけを読めるものを作る（[my.1password.com/developer/serviceaccounts](https://my.1password.com/developer/serviceaccounts)）。トークンは bootstrap の入力にだけ使う
 3. **このリポジトリの変更が GitHub にあること**: bootstrap は GitHub から clone したリポジトリで動く。`feat/dekahamuntu` が develop・main に入るまでは、clone の後にその枝へ切り替える（下の 3.）

@@ -98,6 +98,12 @@ in
       default = "chibihamuntu";
       description = "env.tpl が参照する、このマシン専用の1Password Vault（hosts/ubuntu/<ホスト>.env の OP_VAULT と揃える）";
     };
+    opExtraSecrets = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "OPENROUTER_API_KEY" ];
+      description = "このホストだけの env.tpl に足すアイテム名。アイテム名をそのまま環境変数名にし、credential フィールドを参照する（opVault の Vault に先に作っておく）";
+    };
     aiMode = lib.mkOption {
       type = lib.types.package;
       default = ai-mode;
@@ -120,7 +126,8 @@ in
 
     # op inject用テンプレート（update-secretsコマンドで展開）
     # Mac用の MyMachine Vault は読ませず、このマシン専用の Service Account が
-    # 読める "chibihamuntu" Vault だけを参照する（ホストごとに cfg.opVault）
+    # 読める "chibihamuntu" Vault だけを参照する（ホストごとに cfg.opVault）。
+    # 1台だけに要るシークレットは cfg.opExtraSecrets でそのホストにだけ足す（ほかのホストの op inject を欠けたアイテムで落とさない）
     home.file.".secrets/env.tpl" = {
       force = true;
       text = ''
@@ -128,7 +135,10 @@ in
         export RCLONE_CONFIG_R2_ACCESS_KEY_ID="op://${cfg.opVault}/R2_CHIBIHAM_AI/access_key_id"
         export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="op://${cfg.opVault}/R2_CHIBIHAM_AI/secret_access_key"
         export RCLONE_CONFIG_R2_ENDPOINT="op://${cfg.opVault}/R2_CHIBIHAM_AI/endpoint"
-      '';
+      ''
+      + lib.concatMapStrings (item: ''
+        export ${item}="op://${cfg.opVault}/${item}/credential"
+      '') cfg.opExtraSecrets;
     };
 
     # AI作業の方針・資産は private repo（chibiham/chibiham-ai を ~/ai にclone）で管理する。

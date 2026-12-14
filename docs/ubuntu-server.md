@@ -141,6 +141,8 @@ Mac用の`MyMachine` Vaultは使わず、このマシン専用の`chibihamuntu` 
 2. `home/linux.nix`の`env.tpl`に`op://chibihamuntu/<アイテム>/credential`を追記してswitchする
 3. `update-secrets`を実行する（`op inject`は参照先が1つでも欠けると全体が失敗するため、先にアイテムを作っておく）
 
+1台だけに要るシークレットは、`env.tpl`に直接書かず、そのホストの`home/hosts/<ホスト>.nix`の`chibiham.ubuntu.opExtraSecrets`にアイテム名を足す（環境変数名はアイテム名と同じ、credentialフィールド。ほかのホストの`op inject`を欠けたアイテムで落とさないため）。
+
 既存環境でトークンだけ設定する場合:
 
 ```bash

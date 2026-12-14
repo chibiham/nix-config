@@ -193,9 +193,13 @@ let
 in
 {
   chibiham.ubuntu = {
-    # 要確認(本人): このマシン専用のVaultを作る（chibihamuntu と同じアイテム名: CIVITAI_TOKEN、R2_CHIBIHAM_AI）。
-    # hosts/ubuntu/dekahamuntu.env の OP_VAULT と揃える
+    # 要確認(本人): このマシン専用のVaultを作る（chibihamuntu と同じアイテム名: CIVITAI_TOKEN、R2_CHIBIHAM_AI。
+    # ほかに下の opExtraSecrets の OPENROUTER_API_KEY）。hosts/ubuntu/dekahamuntu.env の OP_VAULT と揃える
     opVault = "dekahamuntu";
+    # dekahamuntu だけの参照（credential フィールド）。OPENROUTER_API_KEY は art-studio の「AI で書く」が使う（chibiham-ai の issue #121、ADR-0031）。
+    # update-secrets の前に dekahamuntu Vault にアイテムを作っておく。欠けていると op inject が全体で失敗する
+    # （update-secrets は一時ファイルに書いてから置き換えるので、前の .env.secrets はそのまま残る）
+    opExtraSecrets = [ "OPENROUTER_API_KEY" ];
     aiMode = ai-mode;
   };
 }
