@@ -126,7 +126,7 @@
         };
 
       # Ubuntu/Linuxユーザー用のHome Manager設定を生成
-      # hostModule: ホストごとの差（home/hosts/<ホスト>.nix）。なければchibihamuntuと同じ
+      # hostModule: ホストごとの差（home/hosts/<ホスト>.nix）。なければ home/linux.nix の既定（chibihamuntuの値）のまま
       mkLinuxHome =
         {
           username,
@@ -160,7 +160,10 @@
           hostModule = ./home/hosts/mac-mini.nix;
         };
         # chibihamuntu（RTX 3090・Intel）。名前は導入時のまま
-        "chibiham@ubuntu-server" = mkLinuxHome { username = "chibiham"; };
+        "chibiham@ubuntu-server" = mkLinuxHome {
+          username = "chibiham";
+          hostModule = ./home/hosts/chibihamuntu.nix;
+        };
         # dekahamuntu（RTX 5060 Ti 16GB ×2・AMD Ryzen）
         "chibiham@dekahamuntu" = mkLinuxHome {
           username = "chibiham";

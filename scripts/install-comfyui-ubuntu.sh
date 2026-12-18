@@ -18,6 +18,12 @@
 # --unit-only は、2 つ目以降にも comfyui.service と同じ決まり（同じなら何もしない・違えば差を出してキューを確かめて書く）で効く。
 # 書かないホスト（chibihamuntu）では、comfyui.service の中身も出力も今までと同じ。
 #
+# COMFY_SECRET_ENV（例: "OPENROUTER_API_KEY"）が空でなければ、comfyui.service（8188 の 1 つ目だけ）に ~/.secrets/.env.secrets から
+# その名前の変数だけを渡す: scripts/comfyui-secret-env.sh を ~/.local/libexec/comfyui-secret-env に置き（導入と --unit-only の両方で。
+# 置いたものと同じなら書かない）、unit に ExecStartPre=（起動のたびに %t/comfyui-secret.env を書き直す）・EnvironmentFile=・
+# ExecStopPost=（止めたら消す）を足す。空なら（dekahamuntu）unit も出力も今までと同じで、ヘルパーも置かない。
+# ヘルパーだけが変わったときは起こし直さない（次の起動から効く）。
+#
 # 新しく clone するときだけ、COMFY_REF（空でなければ）の版を checkout する。取得済みなら触らない（更新は update-comfyui-ubuntu.sh）。
 set -euo pipefail
 
@@ -32,6 +38,10 @@ SERVICE_DIR="$HOME/.config/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/comfyui.service"
 # 2 つ目以降の unit の頭に置く印。--remove と「設定にない unit」の警告は、この印のある unit だけを扱う
 EXTRA_UNIT_MARK="# install-comfyui-ubuntu.sh が COMFY_EXTRA_INSTANCES から書く"
+# COMFY_SECRET_ENV の変数を書き出すヘルパー（unit の ExecStartPre=）と、書き出す先（%t は XDG_RUNTIME_DIR。tmpfs）
+SECRET_HELPER_SRC="$(dirname "${BASH_SOURCE[0]}")/comfyui-secret-env.sh"
+SECRET_HELPER="$HOME/.local/libexec/comfyui-secret-env"
+SECRET_ENV_FILE_UNIT="%t/comfyui-secret.env"
 
 # NVIDIA/PyTorchのwheelは数百MBになるため、低速・不安定な回線でも完走できる値にする。
 # 呼び出し側で環境変数を指定すれば上書き可能。
@@ -70,6 +80,7 @@ fi
 
 # 常駐の一覧。0 番が comfyui.service（8188）、1 番から COMFY_EXTRA_INSTANCES の順
 extra_list="$(comfy_extra_instances)" || exit 1
+secret_names="$(comfy_secret_env_names)" || exit 1
 unit_names=(comfyui.service)
 unit_files=("$SERVICE_FILE")
 unit_ports=(8188)
@@ -252,8 +263,37 @@ Environment=CUDA_VISIBLE_DEVICES=$COMFY_CUDA_DEVICES
 "
 fi
 
+# COMFY_SECRET_ENV が空でないときだけ書く（dekahamuntu では書かない）。値は unit に書かない（起動のたびにヘルパーが tmpfs に書く）
+secret_unit_lines=""
+if [[ -n "$secret_names" ]]; then
+  # systemd は Exec 行の % ・ $ ・空白・引用符を読み替えるので、ヘルパーのパスはそれらを含まないものだけにする
+  if [[ ! "$SECRET_HELPER" =~ ^/[A-Za-z0-9_./-]+$ ]]; then
+    echo "ヘルパーのパス（${SECRET_HELPER}）に unit の Exec 行に書けない文字があります。COMFY_SECRET_ENV を渡せません" >&2
+    exit 1
+  fi
+  secret_unit_lines="ExecStartPre=-$SECRET_HELPER $SECRET_ENV_FILE_UNIT $secret_names
+EnvironmentFile=-$SECRET_ENV_FILE_UNIT
+ExecStopPost=-/bin/rm -f $SECRET_ENV_FILE_UNIT
+"
+fi
+
+# ヘルパーを置く（COMFY_SECRET_ENV が空なら何もしない。置いたものと同じなら書かない）。
+# 書き換えは一時ファイルからの mv で、起動中の ExecStartPre が半端なファイルを読まないようにする
+install_secret_helper() {
+  [[ -n "$secret_names" ]] || return 0
+  if [[ -f "$SECRET_HELPER" ]] && cmp -s "$SECRET_HELPER_SRC" "$SECRET_HELPER"; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$SECRET_HELPER")"
+  cp "$SECRET_HELPER_SRC" "$SECRET_HELPER.tmp"
+  chmod 0755 "$SECRET_HELPER.tmp"
+  mv -f "$SECRET_HELPER.tmp" "$SECRET_HELPER"
+  ok "${SECRET_HELPER} を書きました（comfyui.service の起動のたびに、.env.secrets から ${secret_names} だけを渡す）"
+}
+
 step "systemd user service"
 mkdir -p "$SERVICE_DIR"
+install_secret_helper
 # 起動オプションの追加は hosts/ubuntu/<ホスト名>.env の COMFY_EXTRA_ARGS（既定は空）。
 # 例: --fast fp16_accumulation（fp16の行列積・畳み込みをfp16で累積する。RTX 3090では約2倍のスループット、
 # Blackwellでは未計測。絵がわずかに変わることがあるので、chibihamuntu・dekahamuntu とも付けていない）。
@@ -271,7 +311,7 @@ Type=simple
 WorkingDirectory=$COMFY_DIR
 Environment=CC=/usr/bin/cc
 Environment=CXX=/usr/bin/c++
-${cuda_unit_lines}ExecStart=$COMFY_DIR/.venv/bin/python $COMFY_DIR/main.py --listen 127.0.0.1 --port 8188 --enable-manager${COMFY_EXTRA_ARGS:+ $COMFY_EXTRA_ARGS}
+${cuda_unit_lines}${secret_unit_lines}ExecStart=$COMFY_DIR/.venv/bin/python $COMFY_DIR/main.py --listen 127.0.0.1 --port 8188 --enable-manager${COMFY_EXTRA_ARGS:+ $COMFY_EXTRA_ARGS}
 Restart=on-failure
 RestartSec=5
 

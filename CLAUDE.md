@@ -26,7 +26,7 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
 │   ├── common.nix     # 共通設定
 │   ├── darwin.nix     # macOS共通設定
 │   ├── linux.nix      # Linux固有設定
-│   └── hosts/         # ホストごとの固有設定（macbook.nix / mac-mini.nix / dekahamuntu.nix）
+│   └── hosts/         # ホストごとの固有設定（macbook.nix / mac-mini.nix / chibihamuntu.nix / dekahamuntu.nix）
 ├── hosts/ubuntu/      # Ubuntu機ごとのスクリプトの設定（<ホスト名>.env。ADR 0002）
 ├── Brewfile           # Homebrew一覧（両Mac共通・同じ内容）
 ├── udev/             # Ubuntuへ配るudevルール（RAPL読み取り権限）
@@ -50,7 +50,8 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
     ├── install-case-fan-control-ubuntu.sh # ケースファンをGPUの温度で回す（fan2go。CASE_FAN_RAD_* で簡易水冷のラジエーターのファンも max(GPU, CPU) で。--probe は読むだけ。--identify <N> [--stop] で見分ける。--check は入っているものがチェックアウトと同じかを読むだけで確かめる。systemd/fan2go.service）
     ├── case-fan-gpu-temp.sh # fan2goのセンサー: GPUの温度の最大（読めなければ全開側）
     ├── case-fan-restore-bios.sh # fan2goが止まったときにBIOSの制御へ戻す
-    ├── install-comfyui-ubuntu.sh # ComfyUI・専用Python環境・自動起動（--unit-only はsudoなしでunitだけ書き直す。COMFY_EXTRA_INSTANCES で GPU ごとの 2 つ目以降の常駐も。--remove で消す）
+    ├── install-comfyui-ubuntu.sh # ComfyUI・専用Python環境・自動起動（--unit-only はsudoなしでunitだけ書き直す。COMFY_EXTRA_INSTANCES で GPU ごとの 2 つ目以降の常駐も。--remove で消す。COMFY_SECRET_ENV の名前のシークレットだけを comfyui.service に渡す）
+    ├── comfyui-secret-env.sh # 上が ~/.local/libexec/comfyui-secret-env に置く。comfyui.service の ExecStartPre= が .env.secrets から挙げた名前だけを %t/comfyui-secret.env に書く
     ├── install-diffusion-pipe-ubuntu.sh # Anima LoRA学習環境
     ├── install-applio-ubuntu.sh # Applio（RVC学習・リアルタイム音声変換）
     ├── update-comfyui-ubuntu.sh # ComfyUIの明示的更新（COMFY_REF・--ref で版を固定。控えを取り --restore で戻す。全部の常駐のキューが空でなければ止まる）
@@ -113,7 +114,7 @@ nix eval --raw '.#homeConfigurations."chibiham@dekahamuntu".activationPackage.dr
 ```
 
 Ubuntu機のスクリプトを変えたら、chibihamuntu の挙動（`hosts/ubuntu/chibihamuntu.env` の既定）が変わっていないかを確かめる。
-ComfyUI・Qwen・art-studio のスクリプトなら `tests/test_comfyui_instances.py`（`BASE_REPO` に origin/develop の worktree を渡すと前と比べる）。
+ComfyUI・Qwen・art-studio のスクリプトなら `tests/test_comfyui_instances.py`（`BASE_REPO` に origin/develop の worktree を渡すと前と比べる。ComfyUI へのシークレットの受け渡しは `tests/test_comfyui_secret_env.py`）。
 
 push/PR時はGitHub Actions CI（`.github/workflows/ci.yml`）が全ユーザー分の評価を実行。
 `flake.lock` は毎週月曜に自動更新PRが作られる（`update-flake-lock.yml`）。

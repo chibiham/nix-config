@@ -263,10 +263,12 @@ def added_and_removed_lines(old, new):
 
 
 class Sandbox:
-    """にせのコマンドと一時 HOME。repo は流すリポジトリ（変更の後か、BASE_REPO）"""
+    """にせのコマンドと一時 HOME。repo は流すリポジトリ（変更の後か、BASE_REPO）。
+    env は、このサンドボックスで流すスクリプトに毎回渡す環境変数（run の env が優先）"""
 
-    def __init__(self, base: Path, repo: Path):
+    def __init__(self, base: Path, repo: Path, env=None):
         self.repo = repo
+        self.env = dict(env or {})
         self.home = base / "home"
         self.state = base / "state"
         self.bin = base / "bin"
@@ -314,6 +316,7 @@ class Sandbox:
             "GIT_CONFIG_NOSYSTEM": "1",
             "USER": "chibiham",
         }
+        e.update(self.env)
         e.update(env or {})
         return subprocess.run(
             [BASH, str(self.repo / "scripts" / script), *args],
@@ -656,13 +659,16 @@ class AiModeDekahamuntuTests(unittest.TestCase):
 
 @unittest.skipUnless(BASE_REPO, "BASE_REPO（変更の前のリポジトリ）が未設定")
 class SameAsBeforeTests(unittest.TestCase):
-    """chibihamuntu・設定ファイルのないホスト・（Qwen は）dekahamuntu で、変更の前と比べる"""
+    """chibihamuntu・設定ファイルのないホスト・（Qwen は）dekahamuntu で、変更の前と比べる。
+    chibihamuntu の COMFY_SECRET_ENV（chibiham-ai #138。comfyui.service に 3 行足す）は空にして比べる
+    （空白 1 つ。env の `:=` は空を「未設定」と読む）。足した形と前との比べは tests/test_comfyui_secret_env.py"""
 
     def pair(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
-        return Sandbox(base / "new", REPO), Sandbox(base / "old", Path(BASE_REPO))
+        env = {"COMFY_SECRET_ENV": " "}
+        return Sandbox(base / "new", REPO, env), Sandbox(base / "old", Path(BASE_REPO), env)
 
     def assert_same_run(self, script, *args, host, prepare=None, env=None, added_line=None):
         """added_line を渡すと、qwen38*.service だけは前の unit にその 1 行が足されただけであることを確かめ、ほかは全部同じかを見る。
