@@ -13,6 +13,11 @@
     mergetool.vscode.cmd = "code --wait $MERGED";
   };
 
+  # ompのcomputer use（Evalの `computer` プレリュード）。Macだけで有効にする。
+  # 初回はompを起動するターミナル（Ghostty）に画面収録とアクセシビリティを許可して再起動する。
+  # 承認は既定のyoloのまま（入力も確認なしで走る）。止めたいときは物理Escか `/computer off`
+  programs.omp.settings.computer.enabled = true;
+
   # op inject用テンプレート（update-secretsコマンドで展開）
   # Mac用Service Accountが読める "MyMachine" Vault を参照する
   home.file.".secrets/env.tpl" = {
@@ -163,7 +168,20 @@
   '';
   # miseのRustはrustup経由で入り、実行ファイルは ~/.cargo/bin に置かれる（shimは作られない）。
   # `mise activate` を通らないシェル（ログインシェル、npmから起動するビルド）でも cargo を見つけられるようにする。
-  home.sessionPath = [ "$HOME/.cargo/bin" ];
+  home.sessionPath = lib.mkMerge [
+    [ "$HOME/.cargo/bin" ]
+    # 対話でないシェル（zsh -c、bash -lc）とlaunchdの常駐（zsh経由で起こすもの）にも
+    # docker・mise・nixを通す（docs/adr/0004）。mise のshimより後ろに置き、対話シェルの並びは変えない。
+    (lib.mkAfter [
+      # docker・docker-compose・orb。OrbStackが ~/.zprofile に足す追記はログインシェルにしか効かない
+      "$HOME/.orbstack/bin"
+      # mise本体などのNixのパッケージ。/etc/zshrc（nix-daemon.sh）は対話シェルにしか効かず、
+      # miseのshimは ~/.nix-profile/bin/mise へのリンクなので node は動くが `mise` が見つからない
+      "${config.home.profileDirectory}/bin"
+      # nix本体（Determinate Nix）
+      "/nix/var/nix/profiles/default/bin"
+    ])
+  ];
 
   # macOS専用パッケージ
   home.packages = with pkgs; [
@@ -192,8 +210,8 @@
   # macOS固有の環境変数
   home.sessionVariables = {
     BROWSER = "open";
-    # Homebrew設定
-    HOMEBREW_BREWFILE = "$HOME/.config/nix-config/Brewfile";
+    # Homebrew設定: 引数なしの `brew bundle` がリポジトリのBrewfile（両Mac共通）を使う
+    HOMEBREW_BUNDLE_FILE = "$HOME/.config/nix-config/Brewfile";
     HOMEBREW_NO_AUTO_UPDATE = "1";  # 自動更新を無効化
   };
 
