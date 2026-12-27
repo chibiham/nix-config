@@ -68,6 +68,7 @@ goal:
 - 2026-12-27 20:57 [agent] レビュー所見: flake.nix/lock は fd6776d8da で一致し、更新 input は omp 配下のみ。参照先は上流 v19.8.14 + 2 commit で、Home Manager の settings と Mac/Linux の導入経路を確認。6.3-astra のカタログ定義、現行 subako の omp 19 用 MCP 対応も読み、差し戻す具体的な不具合は見つからない。
 - 2026-12-27 20:57 [agent] 実装レビュー完了: 差し戻す不具合 0 件、残してよい指摘 0 件、REVIEW_OK。指定範囲の git log/diff と関連ソースの静的確認のみ。コード変更・コミット・ビルド・テスト・switch は実施していない。
 - 2026-12-27 20:57 [agent] 実装レビュー(gpt-6.1-sol)が終わった: 差し戻す不具合 0 件、残してよい指摘 0 件
+- 2026-12-27 20:57 [agent] develop に入れた(1 件、5f1029b)。origin/develop へ push した(origin の 1 件を取り込んだ)。worktree を片付けた
 
 ## エージェントの結果(2026-12-27 18:18)
 
