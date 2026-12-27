@@ -53,3 +53,4 @@ assignee: agent
 - 2026-12-27 17:30 [agent] 着手。fork(~/repos/oh-my-pi)は honest-oauth のままきれい。上流 v19.8.14 への載せ直しをサブエージェントに任せる
 - 2026-12-27 17:35 [agent] 返事待ち: サーバーの起動し直しで、待っていた裏の作業が切れた: omp forkをv19.8.14へ載せ直す(プロセスごと終わった)。続けるなら返事を送る
 - 2026-12-27 17:36 [agent] サーバーの再起動で切れたサブエージェントを再開。実装の commit(5f13467121)は v19.8.14 の上に載っていて、テストの commit の途中から
+- 2026-12-27 17:43 [agent] 載せ直しが済んだ(honest-oauth-19.8.14 = 5f13467121 + fd6776d8da、手元だけ)。packages/ai 8308・catalog 2045・coding-agent の一部 475 通過、失敗 0、typecheck 通過。大きな壊れる変更: omp 19 は CLAUDE_CONFIG_DIR/mcp.json を読まないので、いまの subako のままだと omp の実行に subako の MCP が付かない(switch の前に subako の直しが要る)。Mac の分のビルド中
