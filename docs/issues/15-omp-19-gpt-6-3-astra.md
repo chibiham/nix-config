@@ -7,7 +7,7 @@ goal:
   - text: 上流 v19.8.14 に fork の 2 つの変更(Claude Code を装わない Anthropic OAuth とそのテスト)を載せたブランチが手元にあり、fork のテストが通っている。18.8.4 からの壊れる変更のうち、subako とこの設定に関わるものの一覧がある
     done: true
   - text: Mac の分のビルドが通り、ビルドした omp で gpt-6.3-astra・gpt-6.1-sol・gpt-6-luna が一覧に出て返事が返る。-p --mode json の出来事を subako の omp.ts が読めることと、gpt-6.3-astra で computer use の道具が使えることを確かめた記録がある
-    done: false
+    done: true
   - text: 本人に確かめたうえで、fork の新しいブランチへの push、flake の固定の書き換え、home-manager switch が済み、普段の omp が 19.8.14 になって gpt-6.3-astra が返事をする。戻し方が書いてある
     done: false
   - text: CLAUDE.md など、このリポジトリの omp の説明が新しい版に合っている
@@ -56,6 +56,7 @@ goal:
 - 2026-12-27 17:43 [agent] 載せ直しが済んだ(honest-oauth-19.8.14 = 5f13467121 + fd6776d8da、手元だけ)。packages/ai 8308・catalog 2045・coding-agent の一部 475 通過、失敗 0、typecheck 通過。大きな壊れる変更: omp 19 は CLAUDE_CONFIG_DIR/mcp.json を読まないので、いまの subako のままだと omp の実行に subako の MCP が付かない(switch の前に subako の直しが要る)。Mac の分のビルド中
 - 2026-12-27 18:18 [agent] 実装レビュー(gpt-6.1-sol)が終わった: 差し戻す不具合 0 件、残してよい指摘 1 件
 - 2026-12-27 18:22 [agent] 完了条件 0 を済みにした: ~/repos/oh-my-pi-19.8.14 のブランチ honest-oauth-19.8.14(v19.8.14 = b5d5c0788d の上に 5f13467121・fd6776d8da)。bun test: packages/ai 8308・catalog 2045・coding-agent の一部 475 通過、失敗 0、check:ts 通過(OAuth の 5 ファイル 256 件は自分でも流し直した)。壊れる変更の一覧は docs/specs/15/omp-19.html
+- 2026-12-27 18:22 [agent] 完了条件 1 を済みにした: nix build(--override-input omp、mac-mini)が通り、その omp 19.8.14 で 3 モデルが一覧に出て「OK」と返した。-p --mode json の出力を subako の OmpTranslator が 3 つとも読め、omp・kill-guard のテスト 18 通過、agent review は dry-run と本番 1 回が通った。gpt-6.3-astra が eval の computer で画面を 1 枚撮れた(1920x1080。クリック・入力は未確認)。ただし omp 19 では今の subako の MCP の渡し方が効かず、eval の sh() で kill-guard を抜けられる(どちらも実測。直し方は docs/specs/15/omp-19.html)
 
 ## エージェントの結果(2026-12-27 18:18)
 
