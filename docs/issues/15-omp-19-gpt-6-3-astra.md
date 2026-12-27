@@ -1,6 +1,16 @@
 ---
 status: todo
 created: 2026-12-27
+updated: 2026-12-27
+goal:
+  - text: 上流 v19.8.14 に fork の 2 つの変更(Claude Code を装わない Anthropic OAuth とそのテスト)を載せたブランチが手元にあり、fork のテストが通っている。18.8.4 からの壊れる変更のうち、subako とこの設定に関わるものの一覧がある
+    done: false
+  - text: Mac の分のビルドが通り、ビルドした omp で gpt-6.3-astra・gpt-6.1-sol・gpt-6-luna が一覧に出て返事が返る。-p --mode json の出来事を subako の omp.ts が読めることと、gpt-6.3-astra で computer use の道具が使えることを確かめた記録がある
+    done: false
+  - text: 本人に確かめたうえで、fork の新しいブランチへの push、flake の固定の書き換え、home-manager switch が済み、普段の omp が 19.8.14 になって gpt-6.3-astra が返事をする。戻し方が書いてある
+    done: false
+  - text: CLAUDE.md など、このリポジトリの omp の説明が新しい版に合っている
+    done: false
 ---
 # omp を 19.8.14 に上げて gpt-6.3-astra を使えるようにする
 
@@ -35,3 +45,7 @@ created: 2026-12-27
 - 秘密の値・認証のファイルの中身を読まない・出さない
 - subako の設定(`subako.config.json` の `roles`)は執事が直す。この issue では触らない。subako のコードに直しが要るなら、何が要るかを書いて報告する
 - この Mac ではほかの作業も動いている。重いビルドは 1 つずつ
+
+## 作業ログ
+
+- 2026-12-27 17:30 [me] 完了条件の案を有効にした(ゴールのタスクにした)
