@@ -1,0 +1,37 @@
+---
+status: todo
+created: 2026-12-27
+---
+# omp を 19.8.14 に上げて gpt-6.3-astra を使えるようにする
+
+## 内容
+
+本人の言葉(2026-12-27。執事から Mac を操作する computer use の話の中で):
+
+> 操作訳、gpt-astra 6.3に更新してできるようにしてっ
+
+> omp更新しないとダメかもしれないー
+
+(「操作訳」は「操作役」と読んだ)。ここから下は執事が読むだけで調べたこと。
+
+- いまの omp は 18.8.4。`omp models` は `gpt-6-astra`・`gpt-6.1-sol` などまでで、`omp -p --model openai-codex/gpt-6.3-astra` は「Model not found」。`omp models refresh` でも出ない。同じ ChatGPT の枠を使う codex 0.179.0 では `gpt-6.3-astra` が使えている
+- 上流の最新は v19.8.14(2026-12-24)。npm の `@oh-my-pi/pi-catalog@19.8.14` には `gpt-6.3-astra` が入っている
+- omp はこのリポジトリの flake input `omp`(fork `github:chibiham/oh-my-pi`、公開)を `d874579702` で固定して入れている。fork の独自の変更は 2 つ(`6e672bbae6` Anthropic OAuth で Claude Code を装わない、`d874579702` そのテスト)。手元の写しは `~/repos/oh-my-pi`(ブランチ honest-oauth、remote は origin だけ)
+- subako が omp を使う所: 実装レビュー(`roles.review` = gpt-6.1-sol)、computer use(`roles.computerUse`)、執事の返事の要約(`roles.summary` = gpt-6-luna)。引数と出来事の読み方は `~/repos/subako/server/src/agents/omp.ts`・`roles.ts`。Mac の computer use は `home/darwin.nix` の `programs.omp.settings.computer.enabled`
+- 18 → 19 は大きい版の上がりなので、設定の形・`-p --mode json` の出来事・MCP の渡し方・Home Manager のモジュールが変わっていないかを見る
+
+## 進め方
+
+1. 上流 v19.8.14 の上に、fork の 2 つの変更を載せ直した新しいブランチを**手元だけ**に作る(元の honest-oauth は動かさない)。上流の作りが変わって載らないときは、同じ狙い(Claude Code を装わない)で書き直し、fork のテストを通す。18.8.4 から 19.8.14 までの変更点のうち、壊れる変更を一覧にする
+2. flake input を手元のブランチに向けて(`--override-input omp path:…` など。flake.nix の固定はまだ公開されていない commit なので書き換えずに試す)、Mac の分をビルドする。**`home-manager switch` は流さない**
+3. ビルドした omp を絶対パスで直に動かして確かめる: `gpt-6.3-astra`・`gpt-6.1-sol`・`gpt-6-luna` が一覧に出て短い返事が返る、`-p --mode json` の出来事を subako の `omp.ts` が読める(subako のテストと、ビルドした omp を指した `agent review --dry-run` と短い 1 回)、computer use の道具が 6.3-astra で見える。設定・DB(`~/.omp/agent/*.db`)を新しい版が書き換えて 18.8.4 に戻れなくなるおそれがあるので、先に控えを取るか、別の置き場で試す。認証の中身は見ない・出さない
+4. 済んだら、本人に確かめること(fork への push、flake の固定の書き換え、`home-manager switch`)を、流すコマンドと戻し方つきで 1 回にまとめて止まる
+
+## 守ること
+
+- fork は公開のリポジトリ。push は本人に確かめてから。force push はしない。main・honest-oauth を書き換えず、新しいブランチにする
+- `home-manager switch` は本人に確かめてから。その時に omp 以外で何が変わるか(`nix store diff-closures`)を書く
+- Ubuntu の 2 台(chibihamuntu・dekahamuntu)には反映しない。同じ flake なので、次の反映で一緒に上がることを書いておく
+- 秘密の値・認証のファイルの中身を読まない・出さない
+- subako の設定(`subako.config.json` の `roles`)は執事が直す。この issue では触らない。subako のコードに直しが要るなら、何が要るかを書いて報告する
+- この Mac ではほかの作業も動いている。重いビルドは 1 つずつ
