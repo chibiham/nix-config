@@ -58,6 +58,7 @@ goal:
 - 2026-12-27 18:22 [agent] 完了条件 0 を済みにした: ~/repos/oh-my-pi-19.8.14 のブランチ honest-oauth-19.8.14(v19.8.14 = b5d5c0788d の上に 5f13467121・fd6776d8da)。bun test: packages/ai 8308・catalog 2045・coding-agent の一部 475 通過、失敗 0、check:ts 通過(OAuth の 5 ファイル 256 件は自分でも流し直した)。壊れる変更の一覧は docs/specs/15/omp-19.html
 - 2026-12-27 18:22 [agent] 完了条件 1 を済みにした: nix build(--override-input omp、mac-mini)が通り、その omp 19.8.14 で 3 モデルが一覧に出て「OK」と返した。-p --mode json の出力を subako の OmpTranslator が 3 つとも読め、omp・kill-guard のテスト 18 通過、agent review は dry-run と本番 1 回が通った。gpt-6.3-astra が eval の computer で画面を 1 枚撮れた(1920x1080。クリック・入力は未確認)。ただし omp 19 では今の subako の MCP の渡し方が効かず、eval の sh() で kill-guard を抜けられる(どちらも実測。直し方は docs/specs/15/omp-19.html)
 - 2026-12-27 18:22 [agent] 返事待ち: 公開の fork（github.com/chibiham/oh-my-pi）に新しいブランチ `honest-oauth-19.8.14` を push し、`flake.nix` の omp の固定を書き換えて commit し、subako の直しが入ったあとにこの Mac で `home-manager switch` を流して omp を 19.8.14 に上げてよいですか？（subako の直しを待たずにすぐ switch する場合は、そう書いてください）
+- 2026-12-27 19:04 [agent] 本人の了承(18:46)を受けて、公開の fork に honest-oauth-19.8.14(fd6776d8da)を push した。main・honest-oauth は動いていない。載ったのは 2 commit だけで、秘密・手元のパスがないことを push の前に確かめた。flake の固定と CLAUDE.md を直し中。switch は執事の合図(subako#136 のあと)を待つ
 
 ## エージェントの結果(2026-12-27 18:18)
 
