@@ -101,3 +101,32 @@ REVIEW_OK
 確認：`develop..agent/15` の log・diff、参照先の Home Manager モジュール、モデル定義、現行 subako の MCP 対応を静的確認。変更・コミット・テスト実行なし。作業ログ記録済み。
 
 REVIEW_OK
+
+## エージェントの結果(2026-12-27 20:57)
+
+この Mac の omp は 19.8.14 に上がり、普段の omp で `gpt-6.3-astra` が使えるようになりました。
+
+**switch は流し直していません。** サーバーが起動し直す前の 20:43 に済んでいて、配られた 69 ファイルは全部ビルドと一致しました。
+
+## 確かめたこと
+- **モデル:** `gpt-6.3-astra`・`gpt-6.1-sol`・`gpt-6-luna` が返事をしました。
+- **subako の MCP:** いまの subako のコードから `gpt-6.3-astra` で `task_list` を呼べました。
+- **computer use:** switch の前に、同じ版で画面を1枚撮れました。クリックと入力は試していません。
+
+## 変えたもの
+- **fork:** 新しいブランチ `honest-oauth-19.8.14`（`fd6776d8da`）を push しました。`main` と `honest-oauth` は動いていません。
+- **このリポジトリ:** omp の固定、`CLAUDE.md` の説明、`docs/maintenance.md` の上げ方と戻し方を直しました（`537387ce`）。`develop` へは subako が入れます。
+
+## 残っていること
+- **操作役の切り替え:** `subako.config.json` の `roles.computerUse` はまだ `gpt-6.1-sol` です。執事が `gpt-6.3-astra` に変えると、操作役も切り替わります。
+- **ほかの機械:** Ubuntu の2台と macbook は、次にそれぞれで switch したときに omp も 19.8.14 に上がります。Ubuntu 向けは設定の評価だけで、ビルドは試していません。
+- **Claude への送信:** omp から Claude への本物の送信は、19 では試していません。
+
+## 戻し方
+`/nix/store/131gac9a7wpqvr89z0cv6y09mgfgvx1x-home-manager-generation/activate` を流し、`537387ce` を revert します。
+
+## 片づけ
+- **DB の控え:** `~/.omp-backup-18.8.4-20261227` は残してあります。認証を含むので、落ち着いたら消してください。
+- **ディスク:** 空きは 39GB です。`~/repos/oh-my-pi-19.8.14` の `node_modules`（約 600MB）は消してもかまいません。
+
+壊れる変更の一覧は `docs/specs/15/omp-19.html` にあります。
