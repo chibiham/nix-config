@@ -11,6 +11,7 @@ goal:
     done: false
   - text: CLAUDE.md など、このリポジトリの omp の説明が新しい版に合っている
     done: false
+assignee: agent
 ---
 # omp を 19.8.14 に上げて gpt-6.3-astra を使えるようにする
 
