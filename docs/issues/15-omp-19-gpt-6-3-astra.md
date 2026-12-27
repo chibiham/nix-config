@@ -11,7 +11,7 @@ goal:
   - text: 本人に確かめたうえで、fork の新しいブランチへの push、flake の固定の書き換え、home-manager switch が済み、普段の omp が 19.8.14 になって gpt-6.3-astra が返事をする。戻し方が書いてある
     done: false
   - text: CLAUDE.md など、このリポジトリの omp の説明が新しい版に合っている
-    done: false
+    done: true
 ---
 # omp を 19.8.14 に上げて gpt-6.3-astra を使えるようにする
 
@@ -59,6 +59,7 @@ goal:
 - 2026-12-27 18:22 [agent] 完了条件 1 を済みにした: nix build(--override-input omp、mac-mini)が通り、その omp 19.8.14 で 3 モデルが一覧に出て「OK」と返した。-p --mode json の出力を subako の OmpTranslator が 3 つとも読め、omp・kill-guard のテスト 18 通過、agent review は dry-run と本番 1 回が通った。gpt-6.3-astra が eval の computer で画面を 1 枚撮れた(1920x1080。クリック・入力は未確認)。ただし omp 19 では今の subako の MCP の渡し方が効かず、eval の sh() で kill-guard を抜けられる(どちらも実測。直し方は docs/specs/15/omp-19.html)
 - 2026-12-27 18:22 [agent] 返事待ち: 公開の fork（github.com/chibiham/oh-my-pi）に新しいブランチ `honest-oauth-19.8.14` を push し、`flake.nix` の omp の固定を書き換えて commit し、subako の直しが入ったあとにこの Mac で `home-manager switch` を流して omp を 19.8.14 に上げてよいですか？（subako の直しを待たずにすぐ switch する場合は、そう書いてください）
 - 2026-12-27 19:04 [agent] 本人の了承(18:46)を受けて、公開の fork に honest-oauth-19.8.14(fd6776d8da)を push した。main・honest-oauth は動いていない。載ったのは 2 commit だけで、秘密・手元のパスがないことを push の前に確かめた。flake の固定と CLAUDE.md を直し中。switch は執事の合図(subako#136 のあと)を待つ
+- 2026-12-27 19:04 [agent] 完了条件 3 を済みにした: commit 537387ce: CLAUDE.md の omp の項(ブランチ・版・19 の MCP の渡し方)、flake.nix のコメント、docs/maintenance.md の上げ方・戻し方を 19.8.14 に合わせた。差分を読んで確かめた。MCP の渡し方は実測どおり。home/common.nix・darwin.nix の omp の設定は 19 でも同じ鍵なので変えていない
 
 ## エージェントの結果(2026-12-27 18:18)
 
