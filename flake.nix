@@ -14,9 +14,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Oh My Pi（omp）。Claude Codeを装わないAnthropic OAuthにしたfork。
+    # Oh My Pi（omp）。Claude Codeを装わないAnthropic OAuthにしたfork
+    # （ブランチ honest-oauth-19.8.14 = 上流 v19.8.14 + 2 commit）。上げ方は docs/maintenance.md。
     # nixpkgsはfollowsしない（ビルドにunstableとbun2nixが要るため上流の固定に任せる）。
-    omp.url = "github:chibiham/oh-my-pi/d874579702a0a21e800312b520fe94a5d33c58da";
+    omp.url = "github:chibiham/oh-my-pi/fd6776d8dadf520661bde304f52050e9b970a44e";
 
     # macOS Spotlight統合
     # mac-app-utilはSBCLでビルドされる。SBCL 2.5.10はmacOS 27でヒープ確保に失敗する

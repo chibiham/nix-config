@@ -177,8 +177,9 @@ Ubuntu機で手で行うもの:
 - コーディングエージェント: Qwen Code, Pi（pi.dev）をmise管理のNode.jsへnpmで導入（bootstrap）。
   Piは `~/.pi/agent/models.json`（Nix管理）でchibihamuntuのQwen3.8（tailnet経由）を既定モデルにする
 - opencode: 公式インストーラ（`--no-modify-path`）で `~/.opencode/bin` に導入（bootstrap）。PATHは `home.sessionPath`（common.nix）で通す
-- Oh My Pi（omp）: flake input `omp`（fork `chibiham/oh-my-pi` の honest-oauth をコミット固定）のHome Managerモジュールで導入。
+- Oh My Pi（omp）: flake input `omp`（fork `chibiham/oh-my-pi` の honest-oauth-19.8.14 = 上流 v19.8.14 + 2 commit をコミット固定）のHome Managerモジュールで導入。
   Anthropic OAuthはClaude Codeを装わない（偽装は `PI_ANTHROPIC_OAUTH_CLAUDE_CODE_FINGERPRINT=1` のときだけ）。
+  MCPは `CLAUDE_CONFIG_DIR/mcp.json` を読まない（omp 19）。外から渡すときは `.mcp.json` を置いたフォルダを `--extension` で渡す。
   `~/.omp/agent/models.yml`（Nix管理）でchibihamuntu（`qwen-ubuntu`）とdekahamuntu（`qwen-dekahamuntu`。Flash-Nextの2つ）を宣言（Macのローカルllama.cppはメモリ不足になるので無効）。Claude/ChatGPTは `/login` で各自認証
 - Aikido Safe Chain: 公式リリースのバイナリをNixでハッシュ固定導入（common.nix）。
   npm/npx/pnpm/pnpx/yarn/bun/bunx/rush/rushx/pip/pip3/uv/uvx/poetry/pipx/pdm を
