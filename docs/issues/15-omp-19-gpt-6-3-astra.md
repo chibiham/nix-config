@@ -60,6 +60,7 @@ goal:
 - 2026-12-27 18:22 [agent] 返事待ち: 公開の fork（github.com/chibiham/oh-my-pi）に新しいブランチ `honest-oauth-19.8.14` を push し、`flake.nix` の omp の固定を書き換えて commit し、subako の直しが入ったあとにこの Mac で `home-manager switch` を流して omp を 19.8.14 に上げてよいですか？（subako の直しを待たずにすぐ switch する場合は、そう書いてください）
 - 2026-12-27 19:04 [agent] 本人の了承(18:46)を受けて、公開の fork に honest-oauth-19.8.14(fd6776d8da)を push した。main・honest-oauth は動いていない。載ったのは 2 commit だけで、秘密・手元のパスがないことを push の前に確かめた。flake の固定と CLAUDE.md を直し中。switch は執事の合図(subako#136 のあと)を待つ
 - 2026-12-27 19:04 [agent] 完了条件 3 を済みにした: commit 537387ce: CLAUDE.md の omp の項(ブランチ・版・19 の MCP の渡し方)、flake.nix のコメント、docs/maintenance.md の上げ方・戻し方を 19.8.14 に合わせた。差分を読んで確かめた。MCP の渡し方は実測どおり。home/common.nix・darwin.nix の omp の設定は 19 でも同じ鍵なので変えていない
+- 2026-12-27 19:04 [agent] flake の固定を fd6776d8da に変えて commit(537387ce)。mac-mini のビルド通過(omp 19.8.14、/nix/store/d4ndcqkvwhvbnj2ra6s9zikxbpwvwg5w-home-manager-generation)、macbook・Ubuntu 2 台は評価まで通過。flake.lock は omp とその下だけ動いた。残りは switch だけで、執事の「switch してよい」を待つ
 
 ## エージェントの結果(2026-12-27 18:18)
 
