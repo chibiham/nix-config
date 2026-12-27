@@ -9,7 +9,7 @@ goal:
   - text: Mac の分のビルドが通り、ビルドした omp で gpt-6.3-astra・gpt-6.1-sol・gpt-6-luna が一覧に出て返事が返る。-p --mode json の出来事を subako の omp.ts が読めることと、gpt-6.3-astra で computer use の道具が使えることを確かめた記録がある
     done: true
   - text: 本人に確かめたうえで、fork の新しいブランチへの push、flake の固定の書き換え、home-manager switch が済み、普段の omp が 19.8.14 になって gpt-6.3-astra が返事をする。戻し方が書いてある
-    done: false
+    done: true
   - text: CLAUDE.md など、このリポジトリの omp の説明が新しい版に合っている
     done: true
 ---
@@ -63,6 +63,7 @@ goal:
 - 2026-12-27 19:04 [agent] flake の固定を fd6776d8da に変えて commit(537387ce)。mac-mini のビルド通過(omp 19.8.14、/nix/store/d4ndcqkvwhvbnj2ra6s9zikxbpwvwg5w-home-manager-generation)、macbook・Ubuntu 2 台は評価まで通過。flake.lock は omp とその下だけ動いた。残りは switch だけで、執事の「switch してよい」を待つ
 - 2026-12-27 19:04 [agent] 返事待ち: （執事へ。本人の了承は済み）subako#136 が develop に入り、要ればサーバーの起動し直しも済んだら、「switch してよい」と送ってください。届いたらこの Mac で `home-manager switch` を流し、omp を 19.8.14 に上げます。
 - 2026-12-27 20:53 [agent] 失敗: サーバーの起動し直しで切れた(実行中だった番が中断した。返事を送れば同じセッションで続く)
+- 2026-12-27 20:56 [agent] 完了条件 2 を済みにした: 本人の了承(18:46)のうえで、fork に honest-oauth-19.8.14 を push(fd6776d8da)、flake の固定を書き換え(537387ce)、switch は 20:43 に済んでいた(世代 78。サーバーの起動し直しのあと、流し直さずに確かめた: 配る 69 ファイルが全部一致、最後の段の trampolineApps まで反映)。普段の omp は 19.8.14 で、gpt-6.3-astra・gpt-6.1-sol・gpt-6-luna が「OK」と返し、subako の今のコードから gpt-6.3-astra で MCP の task_list が動いた。戻し方は docs/maintenance.md と docs/specs/15/omp-19.html(前の世代 77 は残っている)
 
 ## エージェントの結果(2026-12-27 18:18)
 
