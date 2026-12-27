@@ -142,6 +142,9 @@ Mac用の`MyMachine` Vaultは使わず、このマシン専用の`chibihamuntu` 
 3. `update-secrets`を実行する（`op inject`は参照先が1つでも欠けると全体が失敗するため、先にアイテムを作っておく）
 
 1台だけに要るシークレットは、`env.tpl`に直接書かず、そのホストの`home/hosts/<ホスト>.nix`の`chibiham.ubuntu.opExtraSecrets`にアイテム名を足す（環境変数名はアイテム名と同じ、credentialフィールド。ほかのホストの`op inject`を欠けたアイテムで落とさないため）。
+いまは chibihamuntu（`home/hosts/chibihamuntu.nix`）と dekahamuntu（`home/hosts/dekahamuntu.nix`）がどちらも `OPENROUTER_API_KEY` を足している。
+
+`.env.secrets` はシェル（zshrc）が読むだけで、systemd の常駐には届かない。ComfyUI に渡すものは下の「ComfyUI にシークレットを渡す（COMFY_SECRET_ENV）」。
 
 既存環境でトークンだけ設定する場合:
 
@@ -883,6 +886,7 @@ NVIDIAドライバの再起動後、専用uv環境へComfyUIを導入する。
 - ホストの設定に `COMFY_CUDA_DEVICES` があれば、unitに `CUDA_VISIBLE_DEVICES` を書いてそのGPUだけを使う（chibihamuntuでは書かない）。複数を書くと最初のGPUが既定のデバイスになり、ほかのGPUはノード（`Select CLIP Device` など）で指定したときだけ使われる（dekahamuntuは `0,1`。[dekahamuntu-setup.md の 2-9](dekahamuntu-setup.md#2-9-comfyui-の更新v0452と-minimax-h3-image)）
 - `comfyui.service`をsystemd user serviceとして登録・起動
 - ホストの設定に `COMFY_EXTRA_INSTANCES` があれば、2 つ目以降の常駐（`comfyui-<名前>.service`）も書いて enable・起動する（下の「2 つ目以降の常駐」。chibihamuntuでは書かない）
+- ホストの設定に `COMFY_SECRET_ENV` があれば、`comfyui.service` に `~/.secrets/.env.secrets` からその名前の変数だけを渡す（下の「ComfyUI にシークレットを渡す」。dekahamuntuでは渡さない）
 - lingerを有効にし、ログイン前から自動起動
 
 ComfyUIは`127.0.0.1:8188`だけで待ち受ける。インストール後、Tailscale Serveを設定する。
@@ -940,6 +944,47 @@ unitだけを書き直す場合（`COMFY_CUDA_DEVICES`・`COMFY_EXTRA_ARGS` を�
 - 何もしないのは、今のunitと同じで、前回の適用の途中の印がなく、`comfyui.service` が動いているときだけ。どれかが欠ければ（unitが違えば差（`diff -u`）を表示し）、ComfyUIのキューが空なのを確かめてから、印を置き、（違えば）書き、`daemon-reload` と `restart` をして、起動を待ち、印を消す（下の「更新」と同じ確かめ。`--force` でキューを確かめない）
 - 途中（書き出し・`daemon-reload`・`restart`・起動の待ち）で失敗したら、失敗した段を表示して終了コード 1 で止まり、印 `~/.local/state/comfyui-update/unit-apply-pending`（`XDG_STATE_HOME` があればその下）が残る。原因を直して同じコマンドを流し直せば、ファイルが同じでも続きから適用する
 - 2 つ目以降の常駐があれば、常駐ごとに同じ決まりで見る（下の「2 つ目以降の常駐」）
+
+### ComfyUI にシークレットを渡す（COMFY_SECRET_ENV）
+
+第三者のノードが API キーを ComfyUI のプロセスの環境変数から読むときに使う（chibiham-ai #138。chibihamuntu の `OPENROUTER_API_KEY`）。
+`hosts/ubuntu/<ホスト名>.env` の `COMFY_SECRET_ENV` に環境変数の名前を空白区切りで書く（chibihamuntu は `OPENROUTER_API_KEY`。既定と dekahamuntu は空）。
+
+- 挙げた名前だけを `~/.secrets/.env.secrets`（`update-secrets` が書く）から渡す。ほかのシークレット（`CIVITAI_TOKEN`・`RCLONE_CONFIG_R2_*` など）は ComfyUI に渡さない。ComfyUI のノードは任意のコードを動かせるので、要るものだけにする
+- 渡すのは `comfyui.service`（8188）だけ。2 つ目以降の常駐（`COMFY_EXTRA_INSTANCES`）には渡さない
+- `install-comfyui-ubuntu.sh`（`--unit-only` も）が `scripts/comfyui-secret-env.sh` を `~/.local/libexec/comfyui-secret-env` に置き、unit に次の 3 行を足す。値は unit に書かない:
+
+  ```ini
+  ExecStartPre=-/home/chibiham/.local/libexec/comfyui-secret-env %t/comfyui-secret.env OPENROUTER_API_KEY
+  EnvironmentFile=-%t/comfyui-secret.env
+  ExecStopPost=-/bin/rm -f %t/comfyui-secret.env
+  ```
+
+  起動のたびに、ヘルパーが `%t/comfyui-secret.env`（`/run/user/<uid>`。tmpfs、0600）を空にしてから挙げた名前の行だけを `名前=値` で書き、systemd がそれを ExecStart の直前に読む（systemd.exec(5) の EnvironmentFile=）。止めたら消す
+- `.env.secrets` がない・その名前の行がないときは、渡さずに ComfyUI を起動する（journal に「…にないので渡しません」）。`.env.secrets` から消した値は、次の起動で消える
+- 値は英数字と `_ . : / + = @ -` だけを受け付ける（EnvironmentFile が引用符・`\`・`$` などを読み替えるため）。ほかの文字があればその名前を渡さず、名前だけを journal に出す。値は journal に出さない
+- 空なら unit も出力も足す前と同じで、ヘルパーも置かない。ヘルパーだけが変わったときは `--unit-only` が書き直すが、起こし直さない（次の起動から効く）
+- 確かめ: `systemctl --user show comfyui.service -p EnvironmentFiles`、`journalctl --user -u comfyui | grep comfyui-secret-env`（「ComfyUI に渡す変数: OPENROUTER_API_KEY（値は出しません）」）。値そのものは表示しない
+
+#### chibihamuntu への入れ方（本人が流す。sudo は要らない）
+
+```bash
+# 1. 1Password の chibihamuntu Vault に、アイテム OPENROUTER_API_KEY（credential フィールドにキー）を作る。
+#    作る前に 3 を流すと op inject が全体で失敗する（前の .env.secrets はそのまま残る）
+
+# 2. 取り込んで Home Manager を適用する（env.tpl に OPENROUTER_API_KEY の参照が足される）
+cd ~/.config/nix-config && git pull
+nix run ~/.config/nix-config#home-manager -- switch --flake ~/.config/nix-config#$USER@ubuntu-server
+
+# 3. .env.secrets を作り直す
+update-secrets
+
+# 4. ComfyUI のキューが空なのを確かめてから、unit を書き直して ComfyUI を起こし直す（差が出る。キューが空でなければ止まる）
+~/.config/nix-config/scripts/install-comfyui-ubuntu.sh --unit-only
+```
+
+1 を後に回しても、4 は通り ComfyUI は渡さずに起動する。あとから 1・3 をしたら、`systemctl --user restart comfyui.service`（キューが空なとき）で渡る。
+外すときは `COMFY_SECRET_ENV` を空にして `--unit-only`（`~/.local/libexec/comfyui-secret-env` は残るので、要らなければ手で消す）。
 
 ### 2 つ目以降の常駐（COMFY_EXTRA_INSTANCES）
 

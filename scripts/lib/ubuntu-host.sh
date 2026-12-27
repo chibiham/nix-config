@@ -4,7 +4,7 @@
 # ホスト名は UBUNTU_HOST（なければ `hostname -s`）で決め、
 # hosts/ubuntu/<ホスト名>.env があれば読む。変数の意味は hosts/ubuntu/README.md。
 #
-# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ と TAILSCALE_DNS_NAME だけは空、QWEN4_INSTALL・QWEN4_ABLITERATED_INSTALL は 0。下のコメント）。
+# 既定値は chibihamuntu（RTX 3090 1枚・Intel）の挙動と同じにしてある（GPU_POWER_LIMIT_W と GPU_CLOCK_LOCK_MHZ と TAILSCALE_DNS_NAME と COMFY_SECRET_ENV だけは空、QWEN4_INSTALL・QWEN4_ABLITERATED_INSTALL は 0。下のコメント）。
 # hosts/ubuntu/ にファイルがないホストでも、これまでどおりに動く。
 # 呼び出し側の環境変数で個別に上書きできる（例: COMFY_CUDA_DEVICES=1 install-comfyui-ubuntu.sh）。
 
@@ -102,6 +102,11 @@ unset _ubuntu_host_repo
 # 「名前:ポート:見せるGPU」を空白区切り（例: "gpu1:8189:1"）。置き場（コード・venv・models・custom_nodes・user・input・output）は
 # comfyui.service と同じで、temp だけ分ける。ComfyUI-Manager は付けない。127.0.0.1 だけで待ち受ける。空なら作らない（chibihamuntu）
 : "${COMFY_EXTRA_INSTANCES:=}"
+# comfyui.service（8188 の 1 つ目の常駐だけ。2 つ目以降には渡さない）に ~/.secrets/.env.secrets から渡す環境変数の名前（空白区切り。例: OPENROUTER_API_KEY）。
+# 挙げた名前だけを渡し、ほかのシークレットは渡さない（install-comfyui-ubuntu.sh が scripts/comfyui-secret-env.sh を ~/.local/libexec/comfyui-secret-env に置き、
+# unit の ExecStartPre= で起動のたびに %t/comfyui-secret.env に書き出して EnvironmentFile= で読ませる）。
+# 空なら unit に何も足さない（足す前と同じ unit）。既定は空。chibihamuntu の env だけが OPENROUTER_API_KEY（chibiham-ai #138）
+: "${COMFY_SECRET_ENV:=}"
 # ComfyUIの版（タグかcommit）。update-comfyui-ubuntu.sh はこれを checkout --detach する。
 # 空なら今までどおり git pull --ff-only（master に追従）。install-comfyui-ubuntu.sh は新しく clone するときだけ使う
 : "${COMFY_REF:=}"
@@ -180,6 +185,22 @@ comfy_extra_instances() {
     seen_names+="$name "
     seen_ports+="$port "
     out+="$name $port $devices"$'\n'
+  done
+  printf '%s' "$out"
+}
+
+# comfy_secret_env_names
+# COMFY_SECRET_ENV を読み、名前を空白区切りの 1 行で出す（空・空白だけなら何も出さない）。
+# 名前が ^[A-Za-z_][A-Za-z0-9_]*$ の形でなければ、その名前を出して 1（何も出さない）。同じ名前が 2 度あれば 1 つにする
+comfy_secret_env_names() {
+  local names name out=""
+  read -r -a names <<<"$COMFY_SECRET_ENV"
+  for name in ${names[@]+"${names[@]}"}; do
+    if [[ ! "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      echo "COMFY_SECRET_ENV の「${name}」は環境変数の名前（^[A-Za-z_][A-Za-z0-9_]*\$）の形ではありません" >&2
+      return 1
+    fi
+    [[ " $out " == *" $name "* ]] || out+="${out:+ }$name"
   done
   printf '%s' "$out"
 }

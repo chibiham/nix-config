@@ -1,7 +1,7 @@
 # Ubuntu機ごとの設定（scripts用）
 
 `scripts/*-ubuntu.sh` は `scripts/lib/ubuntu-host.sh` を読み、ホスト名（`UBUNTU_HOST`、なければ `hostname -s`）と同じ名前の `<ホスト名>.env` をここから読む。
-ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` と `GPU_CLOCK_LOCK_MHZ` だけは空で、電力の上限もクロックの固定も入れない。`QWEN4_INSTALL`・`QWEN4_ABLITERATED_INSTALL` は `0` で、Qwen4-35B-A3B もその abliterated 版も入れない。`TAILSCALE_DNS_NAME` は空で、Qwen の Router に `--cors-origins` を付けない）。
+ファイルがないホストでは、chibihamuntu と同じ既定値で動く（`GPU_POWER_LIMIT_W` と `GPU_CLOCK_LOCK_MHZ` だけは空で、電力の上限もクロックの固定も入れない。`QWEN4_INSTALL`・`QWEN4_ABLITERATED_INSTALL` は `0` で、Qwen4-35B-A3B もその abliterated 版も入れない。`TAILSCALE_DNS_NAME` は空で、Qwen の Router に `--cors-origins` を付けない。`COMFY_SECRET_ENV` は空で、ComfyUI にシークレットを渡さない）。
 
 Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/<ホスト名>.nix` に書く。ここは命令的なスクリプトの設定だけ。
 
@@ -59,6 +59,7 @@ Nix（Home Manager）の側のホストの違いは `flake.nix` と `home/hosts/
 | `ART_STUDIO_CUDA_DEVICES` | 空 | configure-art-studio | art-studio（モザイクの YOLO）の `CUDA_VISIBLE_DEVICES`（空なら書かない） |
 | `COMFY_EXTRA_ARGS` | 空 | install-comfyui | comfyui.serviceの main.py に足す起動オプション（例: `--fast fp16_accumulation`。どちらのホストも付けない）。2 つ目以降の常駐にも同じものを足す |
 | `COMFY_EXTRA_INSTANCES` | 空 | install-comfyui, update-comfyui, install-qwen38 | 2 つ目以降の ComfyUI の常駐。「名前:ポート:見せるGPU」を空白区切り（dekahamuntu は `gpu1:8189:1`）。install-comfyui が `comfyui-<名前>.service` を書いて enable する（`127.0.0.1:<ポート>`、`CUDA_VISIBLE_DEVICES=<GPU>`、`--temp-directory <ComfyUI>/temp-<名前>`、ComfyUI-Manager なし。置き場は comfyui.service と同じ）。update-comfyui は全部の常駐のキューを確かめて全部を起こし直す。install-qwen38 は GPU が重なる常駐を qwen38-dual.service の `Conflicts=` に入れる。空なら作らない（unit も出力も今までと同じ）。外すときは設定から消して `install-comfyui-ubuntu.sh --remove <名前>` |
+| `COMFY_SECRET_ENV` | 空 | install-comfyui | `comfyui.service`（8188 だけ）に `~/.secrets/.env.secrets` から渡す環境変数の名前（空白区切り。chibihamuntu は `OPENROUTER_API_KEY`）。挙げた名前だけを渡し、ほかのシークレットは渡さない（`~/.local/libexec/comfyui-secret-env` が起動のたびに `%t/comfyui-secret.env` へ書き、`EnvironmentFile=` で読ませる）。空なら unit も出力も今までと同じ。名前は `^[A-Za-z_][A-Za-z0-9_]*$`（違えば何もせずに止まる）。docs/ubuntu-server.md の「ComfyUI にシークレットを渡す」 |
 | `LLM_CUDA_DEVICES` | 空 | install-qwen38 | qwen38.serviceの `CUDA_VISIBLE_DEVICES` |
 | `LLM_DUAL_CUDA_DEVICES` | 空 | install-qwen38 | 空でなければ、束ねて使う qwen38-dual.service を作る |
 | `LLM_DUAL_SPLIT_MODE` | `layer` | install-qwen38 | llama.cppの `--split-mode` |
