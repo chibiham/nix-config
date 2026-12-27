@@ -66,6 +66,7 @@ goal:
 - 2026-12-27 20:56 [agent] 完了条件 2 を済みにした: 本人の了承(18:46)のうえで、fork に honest-oauth-19.8.14 を push(fd6776d8da)、flake の固定を書き換え(537387ce)、switch は 20:43 に済んでいた(世代 78。サーバーの起動し直しのあと、流し直さずに確かめた: 配る 69 ファイルが全部一致、最後の段の trampolineApps まで反映)。普段の omp は 19.8.14 で、gpt-6.3-astra・gpt-6.1-sol・gpt-6-luna が「OK」と返し、subako の今のコードから gpt-6.3-astra で MCP の task_list が動いた。戻し方は docs/maintenance.md と docs/specs/15/omp-19.html(前の世代 77 は残っている)
 - 2026-12-27 20:56 [agent] 実装レビュー開始。指定の develop..agent/15 は 1 commit・4ファイルで、omp の固定と従属 input、更新・復帰手順の変更を確認。コード変更・コミット・実行検証はせず、互換性に関わる設定と参照先を読む。
 - 2026-12-27 20:57 [agent] レビュー所見: flake.nix/lock は fd6776d8da で一致し、更新 input は omp 配下のみ。参照先は上流 v19.8.14 + 2 commit で、Home Manager の settings と Mac/Linux の導入経路を確認。6.3-astra のカタログ定義、現行 subako の omp 19 用 MCP 対応も読み、差し戻す具体的な不具合は見つからない。
+- 2026-12-27 20:57 [agent] 実装レビュー完了: 差し戻す不具合 0 件、残してよい指摘 0 件、REVIEW_OK。指定範囲の git log/diff と関連ソースの静的確認のみ。コード変更・コミット・ビルド・テスト・switch は実施していない。
 
 ## エージェントの結果(2026-12-27 18:18)
 
