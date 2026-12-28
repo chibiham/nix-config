@@ -15,6 +15,15 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
   （`nix run home-manager` はregistry経由でmaster追従になるため使わない。必ず `nix run .#home-manager` を使う）
 - **Git認証・署名・authorized_keysは1Password管理の共通マシン鍵 `~/.ssh/id_ed25519` に一本化**
 
+## 確認が要る操作
+
+次の操作は、手前で止まって本人に確かめる。
+
+- 設定の反映（`darwin-rebuild switch` / `home-manager switch`）。反映は本人が行う。エージェントは設定ファイルの編集までにとどめ、下の手順に switch があっても自分では走らせない
+- `main` への push、本番への反映や公開につながる push、force push、origin に無いブランチを作る push
+
+確かめなくてよい: origin に既にある統合ブランチ `develop` への早送りの push。
+
 ## ディレクトリ構成
 
 ```
@@ -111,6 +120,12 @@ nix eval --raw '.#homeConfigurations."chibiham@mac-mini".activationPackage.drvPa
 nix eval --raw '.#homeConfigurations."chibiham@macbook".activationPackage.drvPath'
 nix eval --raw '.#homeConfigurations."chibiham@ubuntu-server".activationPackage.drvPath'
 nix eval --raw '.#homeConfigurations."chibiham@dekahamuntu".activationPackage.drvPath'
+```
+
+スクリプトのテスト（にせのコマンドの環境で流れ、実機には触らない。bash 4 以降が要り、macOS の `/bin/bash` では落ちる）:
+
+```bash
+nix shell nixpkgs#bash -c python3 -m unittest discover -s tests
 ```
 
 Ubuntu機のスクリプトを変えたら、chibihamuntu の挙動（`hosts/ubuntu/chibihamuntu.env` の既定）が変わっていないかを確かめる。
