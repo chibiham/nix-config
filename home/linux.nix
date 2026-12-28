@@ -144,10 +144,11 @@ in
     # AI作業の方針・資産は private repo（chibiham/chibiham-ai を ~/ai にclone）で管理する。
     # どのディレクトリで起動しても読まれるよう、Claude Code / Codex のグローバル指示として配る。
     # clone前はリンク切れになるだけで、switchは失敗しない。
+    # 順: ~/ai を docs/chibihamuntu.md のある新しい develop にしてから switch する（先に switch するとリンク切れになる）。
     home.file.".claude/CLAUDE.md".source =
-      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/ai/AGENTS.md";
+      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/ai/docs/chibihamuntu.md";
     home.file.".codex/AGENTS.md".source =
-      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/ai/AGENTS.md";
+      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/ai/docs/chibihamuntu.md";
 
     # Claude Code skill（~/.claude/skills はマシン横断のskills repoと共存するため
     # ディレクトリ単位で置く）

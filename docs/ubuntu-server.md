@@ -1478,13 +1478,14 @@ GPU 1 に Qwen のモデルが載ったままだと MiniMax H3 Image のエン�
 | RAPL読み取り権限 | `power`グループ / udevルール（`scripts/install-rapl-power-access-ubuntu.sh`） |
 | ComfyUIとPython依存 | ComfyUI専用venvまたはuv環境 |
 | Qwenモデル、Qwen user service | 専用の冪等インストールスクリプト |
-| ComfyUIのモデル台帳・ワークフロー・custom_nodes、LoRAプロジェクト、AGENTS.md | private repo（`~/ai`）。自作モデルの実体はCloudflare R2 |
+| ComfyUIのモデル台帳・ワークフロー・custom_nodes、LoRAプロジェクト、機械の指示書（`docs/chibihamuntu.md`） | private repo（`~/ai`）。自作モデルの実体はCloudflare R2 |
 
 ## private repo（~/ai）とR2
 
 モデル名やワークフロー、データセットなど個人的な資産はこのpublic repoに入れず、
 private repoを`~/ai`へcloneして管理する。`~/.claude/CLAUDE.md`と`~/.codex/AGENTS.md`は
-`~/ai/AGENTS.md`へのリンクとしてHome Managerが配置する（clone前はリンク切れになるだけ）。
+`~/ai/docs/chibihamuntu.md`へのリンクとしてHome Managerが配置する（clone前はリンク切れになるだけ）。
+既にある機械では、`~/ai`を新しいdevelopにしてからswitchする（先にswitchするとリンク切れになる）。
 
 自作モデルのバックアップ先はCloudflare R2（rclone、S3互換）。認証情報は`chibihamuntu` Vaultの
 `R2_CHIBIHAM_AI`アイテム（`access_key_id`・`secret_access_key`・`endpoint`フィールド）から
