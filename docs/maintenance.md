@@ -20,7 +20,7 @@ git diff flake.lock
 
 - `omp` はflake.nixでコミット固定なので `nix flake update` では動かない。
   上げるときは、fork（`chibiham/oh-my-pi`）で上流のタグに honest-oauth の 2 commit を載せ直して新しいブランチ（`honest-oauth-<版>`）をpushし、
-  flake.nixのrev（とコメント・CLAUDE.mdの版）を書き換えて `nix flake lock` を流す（flake.lockで動くのは `omp` とその下だけ）。
+  flake.nixのrev（とコメント・AGENTS.mdの版）を書き換えて `nix flake lock` を流す（flake.lockで動くのは `omp` とその下だけ）。
   戻すときは、前の世代の `activate` を流し（`nix run .#home-manager -- generations` で探す）、flakeのcommitをrevertする
 - mac-app-util（SBCL）は `nixpkgs-unstable` でビルドしている（理由はflake.nixのコメント）
 - `nixpkgs` は `nixos-25.11` などのリリースブランチ。サポート終了後は更新が止まるので、新リリースへの移行を別途検討する

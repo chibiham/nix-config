@@ -248,4 +248,4 @@ switch自体が失敗するときの典型原因:
 - [docs/1password-cli.md](docs/1password-cli.md) — 1Password CLI連携の詳細
 - [docs/mise-setup.md](docs/mise-setup.md) — miseの使い方
 - [docs/neovim-setup.md](docs/neovim-setup.md) — NeoVim設定
-- [CLAUDE.md](CLAUDE.md) — 設計方針（AI向け・人間も可）
+- [AGENTS.md](AGENTS.md) — 設計方針（AI向け・人間も可）

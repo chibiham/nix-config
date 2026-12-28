@@ -19,7 +19,7 @@
 | Mac mini | flake.lock の更新とコミットをする Mac。MacBook から画面共有で操作する。ローカルの Qwen3.8（`qwen38`） | `chibiham@mac-mini` | Apple M4（10 コア） | 32GB | M4 内蔵（10 コア） | 1TB（内蔵） | macOS 27.0.1 |
 | MacBook Air | Mac mini を画面共有で操作する Mac。flake.lock は mac-mini で更新したものを pull して反映する | `chibiham@macbook` | Apple M2（8 コア） | 24GB | M2 内蔵（8 コアか 10 コアかは未確認） | 未確認 | 未確認 |
 
-役割は [CLAUDE.md](../CLAUDE.md)・[maintenance.md](maintenance.md)・[ai-server-placement.md](ai-server-placement.md) から分かる範囲で書いた。
+役割は [AGENTS.md](../AGENTS.md)・[maintenance.md](maintenance.md)・[ai-server-placement.md](ai-server-placement.md) から分かる範囲で書いた。
 
 ---
 
