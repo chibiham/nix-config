@@ -24,6 +24,22 @@ Nix + Home ManagerによるmacOS / Ubuntu環境構築プロジェクト。
 
 確かめなくてよい: origin に既にある統合ブランチ `develop` への早送りの push。
 
+## issue
+
+コードの作業の正本は `docs/issues/`。共通方針（subako の `docs/method.md`）の要点を写す。**doing の issue は常に1つだけ。**
+
+`docs/issues/ に起こす → 1つ選んで doing にする → 要れば issue の「進め方」の節を書く → 実装 → issue を done にする`
+
+- issue は `docs/issues/<番号>-<kebab>.md`。番号は0埋めせず（`#1`）、いちばん大きい番号の次を使う。雛形は `docs/issues/_template.md`
+- frontmatter: `status`（`todo | doing | done | dropped`）、`created`（`YYYY-MM-DD`）。任意で `goal`（完了条件。`- { text: 何ができたら済みか, done: false }` の並び）、`blocked_by`（`["#12"]`）、`assignee`（`me | agent`）
+- 統合ブランチは `develop`。issue は develop で書き、機能ブランチではコードだけを変える
+
+Claude Code・codex などでこのリポジトリを直接開いて作業するとき:
+
+- 始める前に、issue を doing にして develop に commit する（todo のままだと、subako の自動の消化が同じ issue を始めることがある）
+- 元の作業ツリーのブランチは develop から変えない（subako がここの `docs/issues/` を読み書きする）
+- コードの作業は別の worktree で行う（`git worktree add -b <ブランチ> <場所> develop`）
+
 ## ディレクトリ構成
 
 ```
